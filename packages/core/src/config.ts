@@ -193,3 +193,37 @@ export function youTubeCredentialsConfigured(config = getYouTubeConfig()): boole
   }
   return Boolean(config.clientId && config.clientSecret);
 }
+
+
+export type MetaAppConfig = {
+  appId: string;
+  appSecret: string;
+  redirectUri: string;
+  graphVersion: string;
+  mock: boolean;
+};
+
+export function metaRedirectUri(): string {
+  const fromEnv = process.env.META_REDIRECT_URI?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return `${apiPublicOrigin()}/oauth/facebook/callback`;
+}
+
+export function getMetaConfig(): MetaAppConfig {
+  return {
+    appId: process.env.META_APP_ID?.trim() ?? "",
+    appSecret: process.env.META_APP_SECRET?.trim() ?? "",
+    redirectUri: metaRedirectUri(),
+    graphVersion: (process.env.META_GRAPH_VERSION?.trim() || "v21.0").replace(/^\/*/, ""),
+    mock: envFlag("HOOTSUITE_ISH_META_MOCK"),
+  };
+}
+
+export function metaCredentialsConfigured(config = getMetaConfig()): boolean {
+  if (config.mock) {
+    return true;
+  }
+  return Boolean(config.appId && config.appSecret);
+}

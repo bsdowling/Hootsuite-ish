@@ -20,7 +20,8 @@
     "verify:media-pipeline": "tsx src/scripts/verify-media-pipeline.ts",
     "verify:tiktok-mock": "tsx src/scripts/verify-tiktok-mock.ts",
     "verify:x-mock": "tsx src/scripts/verify-x-mock.ts",
-    "verify:youtube-mock": "tsx src/scripts/verify-youtube-mock.ts"
+    "verify:youtube-mock": "tsx src/scripts/verify-youtube-mock.ts",
+    "verify:meta-mock": "tsx src/scripts/verify-meta-mock.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.14.1",

@@ -6,6 +6,7 @@ export {
   getLinkedInConfig,
   getTikTokConfig,
   getXConfig,
+  getMetaConfig,
   getYouTubeConfig,
   linkedInCredentialsConfigured,
   linkedInRedirectUri,
@@ -14,11 +15,13 @@ export {
   tikTokRedirectUri,
   xCredentialsConfigured,
   xRedirectUri,
+  metaCredentialsConfigured,
+  metaRedirectUri,
   youTubeCredentialsConfigured,
   youTubeRedirectUri,
   webAppOrigin,
 } from "./config.js";
-export type { LinkedInAppConfig, TikTokAppConfig, XAppConfig, YouTubeAppConfig } from "./config.js";
+export type { LinkedInAppConfig, MetaAppConfig, TikTokAppConfig, XAppConfig, YouTubeAppConfig } from "./config.js";
 export { createDb } from "./db/index.js";
 export type { AppDatabase } from "./db/index.js";
 export * from "./db/schema.js";
@@ -26,9 +29,12 @@ export { createLinkedInAdapter, LinkedInAdapter } from "./platforms/linkedin/ada
 export { createTikTokAdapter, TikTokAdapter } from "./platforms/tiktok/adapter.js";
 export { createXAdapter, XAdapter } from "./platforms/x/adapter.js";
 export { createYouTubeAdapter, YouTubeAdapter } from "./platforms/youtube/adapter.js";
+export { createFacebookAdapter, FacebookAdapter } from "./platforms/meta/facebook-adapter.js";
+export { createInstagramAdapter, InstagramAdapter } from "./platforms/meta/instagram-adapter.js";
 export { getPlatformAdapter, listRegisteredAdapters } from "./platforms/registry.js";
 export type {
   ConnectedProfile,
+  MetaDestination,
   PlatformAdapter,
   PublishInput,
   PublishMedia,

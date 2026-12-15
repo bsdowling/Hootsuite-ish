@@ -3,10 +3,12 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import {
   getLinkedInConfig,
+  getMetaConfig,
   getTikTokConfig,
   getXConfig,
   getYouTubeConfig,
   linkedInCredentialsConfigured,
+  metaCredentialsConfigured,
   tikTokCredentialsConfigured,
   xCredentialsConfigured,
   youTubeCredentialsConfigured,
@@ -25,6 +27,7 @@ import {
   mediaLibraryStats,
   packCarouselForPlatform,
   saveUploadedImage,
+  saveUploadedMedia,
   saveUploadedVideo,
   validateMediaForPlatform,
   type MediaAsset,
@@ -37,6 +40,10 @@ import {
 } from "./platformConstraints.js";
 import { getPlatformAdapter, listRegisteredAdapters } from "./platforms/registry.js";
 import type { ConnectedProfile } from "./platforms/types.js";
+import {
+  consumeMetaPendingSession,
+  getMetaPendingSession,
+} from "./platforms/meta/session.js";
 import { getYouTubePendingSession } from "./platforms/youtube/pending.js";
 import {
   isPublishRequest,
@@ -78,6 +85,7 @@ type ParsedPublishBody = {
   mediaIds: string[];
   photoUrls: string[];
   media?: { absolutePath: string; mimeType: string; fileName: string; photoUrls?: string[] };
+  mediaItems: Array<{ absolutePath: string; mimeType: string; fileName: string }>;
 };
 
 async function parsePublishBody(c: {
@@ -96,6 +104,7 @@ async function parsePublishBody(c: {
   let mediaIds: string[] = [];
   let photoUrls: string[] = [];
   let media: ParsedPublishBody["media"];
+  let mediaItems: ParsedPublishBody["mediaItems"] = [];
 
   if (contentType.includes("multipart/form-data")) {
     const form = await c.req.parseBody({ all: true });
@@ -154,6 +163,39 @@ async function parsePublishBody(c: {
         mimeType: upload.type || "application/octet-stream",
         fileName: upload.name || "image.jpg",
       });
+    }
+
+    const pushMediaItem = async (fileLike: unknown) => {
+      if (fileLike && typeof fileLike === "object" && "arrayBuffer" in fileLike) {
+        const upload = fileLike as File;
+        const bytes = Buffer.from(await upload.arrayBuffer());
+        const stored = await saveUploadedMedia({
+          bytes,
+          mimeType: upload.type || "application/octet-stream",
+          fileName: upload.name || "upload.bin",
+        });
+        mediaItems.push({
+          absolutePath: stored.absolutePath,
+          mimeType: stored.mimeType,
+          fileName: stored.fileName,
+        });
+      }
+    };
+    const manyMedia = form.mediaItems ?? form.images;
+    if (Array.isArray(manyMedia)) {
+      for (const item of manyMedia) {
+        await pushMediaItem(item);
+      }
+    } else if (manyMedia) {
+      await pushMediaItem(manyMedia);
+    }
+    if (!media && mediaItems.length > 0) {
+      const primary = mediaItems[0]!;
+      media = {
+        absolutePath: primary.absolutePath,
+        mimeType: primary.mimeType,
+        fileName: primary.fileName,
+      };
     }
   } else {
     const body = await c.req.json<unknown>();
@@ -239,6 +281,7 @@ async function parsePublishBody(c: {
     mediaIds,
     photoUrls,
     media,
+    mediaItems,
   };
 }
 
@@ -392,6 +435,35 @@ export function createApp(deps: {
           "Publish is video upload with title + description.",
         ],
       },
+      meta: {
+        appIdConfigured: Boolean(getMetaConfig().appId),
+        appSecretConfigured: Boolean(getMetaConfig().appSecret),
+        credentialsReady: metaCredentialsConfigured(),
+        redirectUri: getMetaConfig().redirectUri,
+        mockMode: getMetaConfig().mock,
+        graphVersion: getMetaConfig().graphVersion,
+        envVars: [
+          "META_APP_ID",
+          "META_APP_SECRET",
+          "META_REDIRECT_URI (optional)",
+          "META_GRAPH_VERSION (optional)",
+          "HOOTSUITE_ISH_META_MOCK (optional, set to 1 for offline mock)",
+        ],
+        products: ["Facebook Login", "pages_show_list / pages_manage_posts", "instagram_basic / instagram_content_publish"],
+        scopes: [
+          "public_profile",
+          "email",
+          "pages_show_list",
+          "pages_read_engagement",
+          "pages_manage_posts",
+          "instagram_basic",
+          "instagram_content_publish",
+        ],
+        notes: [
+          "Use Add Facebook account, then enable Page / Instagram Professional / personal destinations.",
+          "Personal Instagram accounts cannot be connected or published via the API.",
+        ],
+      },
     });
   });
 
@@ -405,6 +477,8 @@ export function createApp(deps: {
         displayName: row.displayName,
         scopes: row.scopes,
         status: row.status,
+        destinationKind: row.destinationKind,
+        metaUserId: row.metaUserId,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
       })),
@@ -623,6 +697,28 @@ export function createApp(deps: {
       return c.json(body, 400);
     }
 
+    if (platform === "facebook" && !metaCredentialsConfigured()) {
+      const body: OAuthStartResponse = {
+        ok: false,
+        error: "misconfigured",
+        platform: "facebook",
+        message:
+          "Configure META_APP_ID and META_APP_SECRET in .env, or set HOOTSUITE_ISH_META_MOCK=1. See Setup.",
+      };
+      return c.json(body, 400);
+    }
+
+    if (platform === "instagram") {
+      const body: OAuthStartResponse = {
+        ok: false,
+        error: "use_facebook_login",
+        platform: "instagram",
+        message:
+          "Instagram uses Meta Facebook Login. Use Add Facebook account, then enable linked Professional IG destinations. Personal Instagram is not supported via the API.",
+      };
+      return c.json(body, 400);
+    }
+
     try {
       const redirectUri =
         platform === "linkedin"
@@ -633,6 +729,8 @@ export function createApp(deps: {
               ? getXConfig().redirectUri
               : platform === "youtube"
                 ? getYouTubeConfig().redirectUri
+                : platform === "facebook"
+                  ? getMetaConfig().redirectUri
           : `${new URL(c.req.url).origin}/oauth/${platform}/callback`;
       const started = await adapter.startOAuth({ redirectUri });
       if (!isConstraintPlatformId(platform)) {
@@ -665,6 +763,148 @@ export function createApp(deps: {
     }
   });
 
+  app.get("/api/meta/sessions/:sessionId", (c) => {
+    const session = getMetaPendingSession(c.req.param("sessionId"));
+    if (!session) {
+      return c.json(
+        {
+          error: "session_expired",
+          message: "Meta destination session expired. Run Add Facebook account again.",
+        },
+        404,
+      );
+    }
+    return c.json({
+      sessionId: session.id,
+      metaUserId: session.metaUserId,
+      metaUserName: session.metaUserName,
+      personalInstagramUnsupported: true,
+      destinations: session.destinations.map((dest) => ({
+        id: dest.id,
+        kind: dest.kind,
+        platform: dest.platform,
+        accountId: dest.accountId,
+        displayName: dest.displayName,
+        pageId: dest.pageId,
+        igUsername: dest.igUsername,
+      })),
+      notes: [
+        "Personal Instagram accounts cannot be connected or published via the API.",
+        "Only Professional Instagram accounts linked to a Facebook Page appear below.",
+      ],
+    });
+  });
+
+  app.post("/api/meta/sessions/:sessionId/enable", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    const session = getMetaPendingSession(sessionId);
+    if (!session) {
+      return c.json(
+        {
+          error: "session_expired",
+          message: "Meta destination session expired. Run Add Facebook account again.",
+        },
+        404,
+      );
+    }
+
+    let destinationIds: string[] = [];
+    try {
+      const body = await c.req.json<{ destinationIds?: string[] }>();
+      destinationIds = body.destinationIds ?? [];
+    } catch {
+      return c.json(
+        { error: "bad_request", message: "Expected JSON { destinationIds: string[] }" },
+        400,
+      );
+    }
+
+    if (!destinationIds.length) {
+      return c.json(
+        {
+          error: "bad_request",
+          message: "Select at least one Page, IG, or personal destination.",
+        },
+        400,
+      );
+    }
+
+    const selected = session.destinations.filter((dest) => destinationIds.includes(dest.id));
+    if (!selected.length) {
+      return c.json(
+        { error: "bad_request", message: "No matching destinations in this session." },
+        400,
+      );
+    }
+
+    const db = c.get("db");
+    const secrets = c.get("secrets");
+    const now = new Date();
+    const enabled: Array<{ id: string; displayName: string; platform: string }> = [];
+
+    for (const dest of selected) {
+      const tokenRef = newId("tok");
+      await secrets.set(tokenRef, {
+        accessToken: dest.accessToken,
+        expiresAt: session.expiresAt,
+        raw: {
+          destinationKind: dest.kind,
+          pageId: dest.pageId,
+          metaUserId: dest.metaUserId,
+          metaUserName: dest.metaUserName,
+          igUsername: dest.igUsername,
+          userAccessToken: session.userAccessToken,
+        },
+      });
+
+      const existing = await db
+        .select()
+        .from(accounts)
+        .where(eq(accounts.platform, dest.platform));
+      const match = existing.find((row) => row.accountId === dest.accountId);
+
+      if (match) {
+        await secrets.delete(match.tokenRef);
+        await db
+          .update(accounts)
+          .set({
+            displayName: dest.displayName,
+            tokenRef,
+            scopes: session.scopes.join(" "),
+            status: "active",
+            destinationKind: dest.kind,
+            metaUserId: dest.metaUserId,
+            updatedAt: now,
+          })
+          .where(eq(accounts.id, match.id));
+        enabled.push({
+          id: match.id,
+          displayName: dest.displayName,
+          platform: dest.platform,
+        });
+      } else {
+        const id = newId("acct");
+        await db.insert(accounts).values({
+          id,
+          platform: dest.platform,
+          accountId: dest.accountId,
+          displayName: dest.displayName,
+          tokenRef,
+          scopes: session.scopes.join(" "),
+          status: "active",
+          destinationKind: dest.kind,
+          metaUserId: dest.metaUserId,
+          createdAt: now,
+          updatedAt: now,
+        });
+        enabled.push({ id, displayName: dest.displayName, platform: dest.platform });
+      }
+    }
+
+    consumeMetaPendingSession(sessionId);
+    return c.json({ ok: true, accounts: enabled });
+  });
+
   app.get("/oauth/:platform/callback", async (c) => {
     const platform = c.req.param("platform");
     const adapter = getPlatformAdapter(platform);
@@ -693,6 +933,29 @@ export function createApp(deps: {
     try {
       const finished = await adapter.finishOAuth({ code, state });
       if (finished.kind === "choose_destination") {
+        if (finished.platform === "facebook") {
+          const returnUrl = `${webOrigin}/?oauth=meta_select&session=${encodeURIComponent(finished.sessionId)}&platform=facebook`;
+          const hint = htmlEscape(
+            finished.hint ??
+              "Next: choose Facebook Pages, linked Instagram Professional accounts, or personal (if available).",
+          );
+          return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="refresh" content="1;url=${htmlEscape(returnUrl)}" />
+    <title>Select Meta destinations</title>
+    <style>
+      body { font-family: system-ui, sans-serif; padding: 2rem; background: #f7f3ea; color: #1c1a16; }
+      a { color: #0f6a5c; }
+    </style>
+  </head>
+  <body>
+    <p>${hint}</p>
+    <p><a href="${htmlEscape(returnUrl)}">Continue to destination picker</a></p>
+  </body>
+</html>`);
+        }
         const returnUrl = `${webOrigin}/?oauth=choose_destination&platform=${encodeURIComponent(finished.platform)}&session=${encodeURIComponent(finished.sessionId)}`;
         const hint = htmlEscape(finished.hint ?? "Pick a destination to finish connecting.");
         return c.html(`<!doctype html>
@@ -848,16 +1111,18 @@ export function createApp(deps: {
     caption: string;
     accountId: string;
     media?: ParsedPublishBody["media"];
+    mediaItems?: ParsedPublishBody["mediaItems"];
     /** When set, job stays pending until the worker claims it. */
     scheduledAt: Date | null;
   }): Promise<{ postId: string; jobId: string; account: typeof accounts.$inferSelect }> {
     const { db, caption, accountId, media, scheduledAt } = input;
+    const mediaItems = input.mediaItems ?? [];
 
     if (!accountId) {
       throw Object.assign(new Error("accountId is required"), { status: 400 as const });
     }
     const hasPhotoUrls = Boolean(media?.photoUrls && media.photoUrls.length > 0);
-    if (!caption.trim() && !media && !hasPhotoUrls) {
+    if (!caption.trim() && !media && !hasPhotoUrls && mediaItems.length === 0) {
       throw Object.assign(
         new Error("Provide caption text and/or media (image, video, or photo URLs)."),
         {
@@ -884,6 +1149,19 @@ export function createApp(deps: {
       });
     }
 
+    const hasAnyMedia =
+      Boolean(media?.absolutePath) ||
+      hasPhotoUrls ||
+      mediaItems.length > 0;
+    if (account.platform === "instagram" && !hasAnyMedia) {
+      throw Object.assign(
+        new Error(
+          "Instagram requires image, carousel, or Reel media. Personal Instagram is not supported via the API.",
+        ),
+        { status: 400 as const },
+      );
+    }
+
     const now = new Date();
     const postId = newId("post");
     const jobId = newId("job");
@@ -896,12 +1174,34 @@ export function createApp(deps: {
       photoUrls.length > 0
         ? `__photo_urls__:${JSON.stringify(photoUrls)}`
         : (media?.fileName ?? null);
+    const itemsForJson =
+      mediaItems.length > 0
+        ? mediaItems
+        : media?.absolutePath
+          ? [
+              {
+                absolutePath: media.absolutePath,
+                mimeType: media.mimeType,
+                fileName: media.fileName,
+              },
+            ]
+          : [];
     await db.insert(posts).values({
       id: postId,
       caption,
-      mediaPath: media?.absolutePath || null,
-      mediaMimeType: media?.mimeType ?? null,
+      mediaPath: media?.absolutePath || itemsForJson[0]?.absolutePath || null,
+      mediaMimeType: media?.mimeType ?? itemsForJson[0]?.mimeType ?? null,
       mediaFileName,
+      mediaItemsJson:
+        itemsForJson.length > 0
+          ? JSON.stringify(
+              itemsForJson.map((m) => ({
+                filePath: m.absolutePath,
+                mimeType: m.mimeType,
+                fileName: m.fileName,
+              })),
+            )
+          : null,
       status: postStatus,
       scheduledAt: scheduledAt,
       createdAt: now,
@@ -959,6 +1259,7 @@ export function createApp(deps: {
           caption: parsed.caption,
           accountId,
           media: parsed.media,
+          mediaItems: parsed.mediaItems,
           scheduledAt: null,
         });
       } catch (err) {
@@ -1109,6 +1410,7 @@ export function createApp(deps: {
           caption: parsed.caption,
           accountId,
           media: parsed.media,
+          mediaItems: parsed.mediaItems,
           scheduledAt,
         });
         createdJobs.push({ jobId: created.jobId, postId: created.postId, accountId });

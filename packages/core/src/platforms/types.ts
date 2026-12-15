@@ -34,6 +34,30 @@ export type PublishInput = {
   /** Platform account id / person id / channel id (not the local SQLite row id). */
   externalAccountId: string;
   accessToken: string;
+  /**
+   * Optional Meta destination metadata from the account row / secrets vault
+   * (page id for IG, personal vs page, etc.).
+   */
+  meta?: {
+    destinationKind?: "page" | "personal" | "instagram";
+    pageId?: string;
+    metaUserId?: string;
+  };
+};
+
+/** Selectable destination after a Meta Facebook Login. */
+export type MetaDestination = {
+  id: string;
+  kind: "page" | "personal" | "instagram";
+  platform: "facebook" | "instagram";
+  accountId: string;
+  displayName: string;
+  /** Page access token when kind is page/instagram; user token for personal. */
+  accessToken: string;
+  pageId?: string;
+  igUsername?: string;
+  metaUserId: string;
+  metaUserName: string;
 };
 
 export type PublishResult = {

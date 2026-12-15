@@ -54,7 +54,7 @@ export type OAuthStartResponse =
     }
   | {
       ok: false;
-      error: "not_implemented" | "misconfigured" | "unknown_platform";
+      error: "not_implemented" | "misconfigured" | "unknown_platform" | "use_facebook_login";
       platform?: PlatformId;
       message: string;
     };

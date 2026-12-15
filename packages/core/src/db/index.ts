@@ -99,6 +99,12 @@ function migrate(sqlite: Database.Database): void {
   if (!columnExists(sqlite, "posts", "media_items_json")) {
     sqlite.exec(`ALTER TABLE posts ADD COLUMN media_items_json TEXT`);
   }
+  if (!columnExists(sqlite, "accounts", "destination_kind")) {
+    sqlite.exec(`ALTER TABLE accounts ADD COLUMN destination_kind TEXT`);
+  }
+  if (!columnExists(sqlite, "accounts", "meta_user_id")) {
+    sqlite.exec(`ALTER TABLE accounts ADD COLUMN meta_user_id TEXT`);
+  }
 
 }
 

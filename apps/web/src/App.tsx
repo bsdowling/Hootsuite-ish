@@ -11,6 +11,18 @@ type Account = {
   displayName: string;
   scopes: string | null;
   status: string;
+  destinationKind?: string | null;
+  metaUserId?: string | null;
+};
+
+type MetaDestinationOption = {
+  id: string;
+  kind: "page" | "personal" | "instagram";
+  platform: string;
+  accountId: string;
+  displayName: string;
+  pageId?: string;
+  igUsername?: string;
 };
 
 type JobRow = {
@@ -58,6 +70,18 @@ type SetupResponse = {
     envVars: string[];
     notes?: string[];
   };
+  meta?: {
+    appIdConfigured: boolean;
+    appSecretConfigured: boolean;
+    credentialsReady: boolean;
+    redirectUri: string;
+    mockMode: boolean;
+    graphVersion: string;
+    envVars: string[];
+    products: string[];
+    scopes: string[];
+    notes: string[];
+  };
   platforms: Array<{
     platform: string;
     displayName: string;
@@ -65,13 +89,26 @@ type SetupResponse = {
   }>;
 };
 
-function readOAuthFlash(): { kind: "success" | "error"; message: string } | null {
+function readOAuthFlash(): {
+  kind: "success" | "error" | "meta_select";
+  message: string;
+  sessionId?: string;
+} | null {
   const params = new URLSearchParams(window.location.search);
   const oauth = params.get("oauth");
   if (!oauth) {
     return null;
   }
   const platform = params.get("platform") ?? "linkedin";
+  const sessionId = params.get("session") ?? undefined;
+  if (oauth === "meta_select" && sessionId) {
+    window.history.replaceState({}, "", window.location.pathname);
+    return {
+      kind: "meta_select",
+      message: "Choose Meta destinations to enable.",
+      sessionId,
+    };
+  }
   if (oauth === "choose_destination") {
     const session = params.get("session");
     window.history.replaceState({}, "", window.location.pathname);
@@ -122,8 +159,16 @@ export function App() {
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [metaSessionId, setMetaSessionId] = useState<string | null>(null);
+  const [metaDestinations, setMetaDestinations] = useState<MetaDestinationOption[]>([]);
+  const [metaUserName, setMetaUserName] = useState("");
+  const [selectedDestinationIds, setSelectedDestinationIds] = useState<string[]>([]);
+  const [metaNotes, setMetaNotes] = useState<string[]>([]);
 
   const linkedInAccounts = accounts.filter((a) => a.platform === "linkedin");
+  const metaAccounts = accounts.filter(
+    (a) => a.platform === "facebook" || a.platform === "instagram",
+  );
 
   const refreshSideData = useCallback(async () => {
     try {
@@ -143,14 +188,45 @@ export function App() {
     }
   }, []);
 
+  const loadMetaSession = useCallback(async (sessionId: string) => {
+    const res = await fetch(`/api/meta/sessions/${sessionId}`);
+    const body = (await res.json()) as {
+      metaUserName?: string;
+      destinations?: MetaDestinationOption[];
+      notes?: string[];
+      message?: string;
+    };
+    if (!res.ok) {
+      throw new Error(body.message ?? `Meta session failed (${res.status})`);
+    }
+    setMetaSessionId(sessionId);
+    setMetaUserName(body.metaUserName ?? "");
+    setMetaDestinations(body.destinations ?? []);
+    setMetaNotes(body.notes ?? []);
+    setSelectedDestinationIds((body.destinations ?? []).map((d) => d.id));
+    setView("setup");
+  }, []);
+
   useEffect(() => {
     const oauthFlash = readOAuthFlash();
-    if (oauthFlash) {
-      setFlash(oauthFlash);
+    if (oauthFlash?.kind === "meta_select" && oauthFlash.sessionId) {
+      setFlash({ kind: "success", message: oauthFlash.message });
+      void loadMetaSession(oauthFlash.sessionId).catch((err) => {
+        setFlash({
+          kind: "error",
+          message: err instanceof Error ? err.message : "Could not load Meta destinations",
+        });
+        setView("setup");
+      });
+    } else if (oauthFlash) {
+      setFlash({
+        kind: oauthFlash.kind === "error" ? "error" : "success",
+        message: oauthFlash.message,
+      });
       setView(oauthFlash.kind === "success" ? "compose" : "setup");
     }
     void refreshSideData();
-  }, [refreshSideData]);
+  }, [loadMetaSession, refreshSideData]);
 
   async function connectLinkedIn() {
     setBusy(true);
@@ -173,6 +249,70 @@ export function App() {
         kind: "error",
         message: err instanceof Error ? err.message : "Could not start LinkedIn OAuth",
       });
+      setBusy(false);
+    }
+  }
+
+  async function addFacebookAccount() {
+    setBusy(true);
+    setFlash(null);
+    try {
+      const res = await fetch("/api/oauth/facebook/start");
+      const body = (await res.json()) as {
+        ok?: boolean;
+        authorizeUrl?: string;
+        authorizationUrl?: string;
+        message?: string;
+      };
+      const url = body.authorizeUrl ?? body.authorizationUrl;
+      if (!res.ok || !url) {
+        throw new Error(body.message ?? `OAuth start failed (${res.status})`);
+      }
+      window.location.href = url;
+    } catch (err) {
+      setFlash({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Could not start Meta OAuth",
+      });
+      setBusy(false);
+    }
+  }
+
+  async function enableMetaDestinations() {
+    if (!metaSessionId) {
+      return;
+    }
+    setBusy(true);
+    setFlash(null);
+    try {
+      const res = await fetch(`/api/meta/sessions/${metaSessionId}/enable`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ destinationIds: selectedDestinationIds }),
+      });
+      const body = (await res.json()) as {
+        ok?: boolean;
+        message?: string;
+        accounts?: Array<{ displayName: string }>;
+      };
+      if (!res.ok || !body.ok) {
+        throw new Error(body.message ?? `Enable failed (${res.status})`);
+      }
+      setFlash({
+        kind: "success",
+        message: `Enabled ${(body.accounts ?? []).map((a) => a.displayName).join(", ") || "destinations"}.`,
+      });
+      setMetaSessionId(null);
+      setMetaDestinations([]);
+      setSelectedDestinationIds([]);
+      await refreshSideData();
+      setView("compose");
+    } catch (err) {
+      setFlash({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Could not enable destinations",
+      });
+    } finally {
       setBusy(false);
     }
   }
@@ -441,6 +581,127 @@ LINKEDIN_CLIENT_SECRET=...
                     </li>
                   </ul>
                   {setup.tiktok.notes?.map((note) => (
+                    <p key={note} className="note">
+                      {note}
+                    </p>
+                  ))}
+                </>
+              )}
+
+              {setup.meta && (
+                <>
+                  <h2>Setup · Meta (Facebook / Instagram)</h2>
+                  <div className="account-row">
+                    {metaAccounts.length === 0 ? (
+                      <p className="note">No Facebook Page or Instagram destinations enabled yet.</p>
+                    ) : (
+                      <ul className="account-list">
+                        {metaAccounts.map((account) => (
+                          <li key={account.id}>
+                            <span>
+                              <strong>{account.displayName}</strong>
+                              <small className="muted">
+                                {" "}
+                                {account.platform}
+                                {account.destinationKind ? ` · ${account.destinationKind}` : ""}
+                              </small>
+                            </span>
+                            <button
+                              type="button"
+                              className="linkish"
+                              disabled={busy}
+                              onClick={() => void disconnectAccount(account.id)}
+                            >
+                              Disconnect
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={() => void addFacebookAccount()}
+                    >
+                      Add Facebook account
+                    </button>
+                  </div>
+
+                  {metaSessionId && (
+                    <div className="panel nested">
+                      <h3>Enable destinations{metaUserName ? ` for ${metaUserName}` : ""}</h3>
+                      {metaNotes.map((note) => (
+                        <p key={note} className="note">
+                          {note}
+                        </p>
+                      ))}
+                      <ul className="account-list">
+                        {metaDestinations.map((dest) => {
+                          const checked = selectedDestinationIds.includes(dest.id);
+                          return (
+                            <li key={dest.id}>
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() => {
+                                    setSelectedDestinationIds((current) =>
+                                      checked
+                                        ? current.filter((id) => id !== dest.id)
+                                        : [...current, dest.id],
+                                    );
+                                  }}
+                                />{" "}
+                                <strong>{dest.displayName}</strong>
+                                <small className="muted">
+                                  {" "}
+                                  {dest.kind}
+                                  {dest.igUsername ? ` · @${dest.igUsername}` : ""}
+                                </small>
+                              </label>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy || selectedDestinationIds.length === 0}
+                        onClick={() => void enableMetaDestinations()}
+                      >
+                        Enable selected destinations
+                      </button>
+                    </div>
+                  )}
+
+                  <ul className="meta">
+                    <li>
+                      <span>App ID</span>
+                      <strong>{setup.meta.appIdConfigured ? "configured" : "missing"}</strong>
+                    </li>
+                    <li>
+                      <span>App secret</span>
+                      <strong>{setup.meta.appSecretConfigured ? "configured" : "missing"}</strong>
+                    </li>
+                    <li>
+                      <span>Ready</span>
+                      <strong>{setup.meta.credentialsReady ? "yes" : "no"}</strong>
+                    </li>
+                    <li>
+                      <span>Mock mode</span>
+                      <strong>{setup.meta.mockMode ? "on" : "off"}</strong>
+                    </li>
+                    <li>
+                      <span>Graph</span>
+                      <code>{setup.meta.graphVersion}</code>
+                    </li>
+                    <li>
+                      <span>Redirect URI</span>
+                      <code>{setup.meta.redirectUri}</code>
+                    </li>
+                  </ul>
+                  {setup.meta.notes.map((note) => (
                     <p key={note} className="note">
                       {note}
                     </p>
