@@ -3,7 +3,9 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import {
   getLinkedInConfig,
+  getTikTokConfig,
   linkedInCredentialsConfigured,
+  tikTokCredentialsConfigured,
   webAppOrigin,
 } from "./config.js";
 import type { AppDatabase } from "./db/index.js";
@@ -19,6 +21,7 @@ import {
   mediaLibraryStats,
   packCarouselForPlatform,
   saveUploadedImage,
+  saveUploadedVideo,
   validateMediaForPlatform,
   type MediaAsset,
 } from "./media.js";
@@ -67,7 +70,8 @@ type ParsedPublishBody = {
   composeShape: boolean;
   scheduledAtRaw?: string;
   mediaIds: string[];
-  media?: { absolutePath: string; mimeType: string; fileName: string };
+  photoUrls: string[];
+  media?: { absolutePath: string; mimeType: string; fileName: string; photoUrls?: string[] };
 };
 
 async function parsePublishBody(c: {
@@ -84,6 +88,7 @@ async function parsePublishBody(c: {
   let composeShape = false;
   let scheduledAtRaw: string | undefined;
   let mediaIds: string[] = [];
+  let photoUrls: string[] = [];
   let media: ParsedPublishBody["media"];
 
   if (contentType.includes("multipart/form-data")) {
@@ -111,8 +116,31 @@ async function parsePublishBody(c: {
         mediaIds = form.mediaIds.split(",").map((id: string) => id.trim()).filter(Boolean);
       }
     }
+    const rawPhotoUrls = form.photoUrls;
+    if (typeof rawPhotoUrls === "string" && rawPhotoUrls.trim()) {
+      try {
+        const parsed = JSON.parse(rawPhotoUrls) as unknown;
+        if (Array.isArray(parsed)) {
+          photoUrls = parsed.map(String).filter(Boolean);
+        }
+      } catch {
+        photoUrls = rawPhotoUrls
+          .split(/[\n,]/)
+          .map((u: string) => u.trim())
+          .filter(Boolean);
+      }
+    }
+    const video = form.video;
     const file = form.image;
-    if (file && typeof file === "object" && "arrayBuffer" in file) {
+    if (video && typeof video === "object" && "arrayBuffer" in video) {
+      const upload = video as File;
+      const bytes = Buffer.from(await upload.arrayBuffer());
+      media = await saveUploadedVideo({
+        bytes,
+        mimeType: upload.type || "video/mp4",
+        fileName: upload.name || "video.mp4",
+      });
+    } else if (file && typeof file === "object" && "arrayBuffer" in file) {
       const upload = file as File;
       const bytes = Buffer.from(await upload.arrayBuffer());
       media = await saveUploadedImage({
@@ -144,11 +172,15 @@ async function parsePublishBody(c: {
         accountIds?: string[];
         scheduledAt?: string;
         mediaIds?: string[];
+        photoUrls?: string[];
       };
       caption = legacy.caption ?? "";
       accountId = legacy.accountId ?? "";
       scheduledAtRaw = legacy.scheduledAt;
       mediaIds = legacy.mediaIds ?? [];
+      if (Array.isArray(legacy.photoUrls)) {
+        photoUrls = legacy.photoUrls.map(String).filter(Boolean);
+      }
       if (Array.isArray(legacy.accountIds) && legacy.accountIds.length > 0) {
         accountIds = legacy.accountIds.filter((id) => typeof id === "string");
         composeShape = true;
@@ -176,7 +208,32 @@ async function parsePublishBody(c: {
     };
   }
 
-  return { caption, accountId, accountIds, composeShape, scheduledAtRaw, mediaIds, media };
+  if (photoUrls.length > 0) {
+    if (media) {
+      media = { ...media, photoUrls };
+    } else {
+      media = {
+        absolutePath: "",
+        mimeType: "application/x-photo-urls",
+        fileName:
+          photoUrls.length > 1
+            ? `carousel-${photoUrls.length}.jpg`
+            : "photo.jpg",
+        photoUrls,
+      };
+    }
+  }
+
+  return {
+    caption,
+    accountId,
+    accountIds,
+    composeShape,
+    scheduledAtRaw,
+    mediaIds,
+    photoUrls,
+    media,
+  };
 }
 
 function parseScheduledAtUtc(raw: string): Date {
@@ -277,6 +334,23 @@ export function createApp(deps: {
           "Share on LinkedIn",
         ],
         scopes: ["openid", "profile", "email", "w_member_social"],
+      },
+      tiktok: {
+        clientKeyConfigured: Boolean(getTikTokConfig().clientKey),
+        clientSecretConfigured: Boolean(getTikTokConfig().clientSecret),
+        credentialsReady: tikTokCredentialsConfigured(),
+        redirectUri: getTikTokConfig().redirectUri,
+        mockMode: getTikTokConfig().mock,
+        envVars: [
+          "TIKTOK_CLIENT_KEY",
+          "TIKTOK_CLIENT_SECRET",
+          "TIKTOK_REDIRECT_URI (optional)",
+          "HOOTSUITE_ISH_TIKTOK_MOCK (optional, set to 1 for offline mock)",
+        ],
+        notes: [
+          "Content Posting API is video-first; photo/carousel needs PULL_FROM_URL on a verified domain.",
+          "Login Kit redirect URIs typically require https — use a tunnel for live OAuth or mock mode offline.",
+        ],
       },
     });
   });
@@ -476,10 +550,23 @@ export function createApp(deps: {
       return c.json(body, 400);
     }
 
+    if (platform === "tiktok" && !tikTokCredentialsConfigured()) {
+      const body: OAuthStartResponse = {
+        ok: false,
+        error: "misconfigured",
+        platform: "tiktok",
+        message:
+          "Configure TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET in .env, or set HOOTSUITE_ISH_TIKTOK_MOCK=1. See Setup.",
+      };
+      return c.json(body, 400);
+    }
+
     try {
       const redirectUri =
         platform === "linkedin"
           ? getLinkedInConfig().redirectUri
+          : platform === "tiktok"
+            ? getTikTokConfig().redirectUri
           : `${new URL(c.req.url).origin}/oauth/${platform}/callback`;
       const started = await adapter.startOAuth({ redirectUri });
       if (!isConstraintPlatformId(platform)) {
@@ -614,10 +701,14 @@ export function createApp(deps: {
     if (!accountId) {
       throw Object.assign(new Error("accountId is required"), { status: 400 as const });
     }
-    if (!caption.trim() && !media) {
-      throw Object.assign(new Error("Provide caption text and/or a single image."), {
-        status: 400 as const,
-      });
+    const hasPhotoUrls = Boolean(media?.photoUrls && media.photoUrls.length > 0);
+    if (!caption.trim() && !media && !hasPhotoUrls) {
+      throw Object.assign(
+        new Error("Provide caption text and/or media (image, video, or photo URLs)."),
+        {
+          status: 400 as const,
+        },
+      );
     }
 
     const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
@@ -645,12 +736,17 @@ export function createApp(deps: {
     const postStatus = scheduledAt ? "scheduled" : "publishing";
     const jobStatus = scheduledAt ? "pending" : "publishing";
 
+    const photoUrls = media?.photoUrls?.filter(Boolean) ?? [];
+    const mediaFileName =
+      photoUrls.length > 0
+        ? `__photo_urls__:${JSON.stringify(photoUrls)}`
+        : (media?.fileName ?? null);
     await db.insert(posts).values({
       id: postId,
       caption,
-      mediaPath: media?.absolutePath ?? null,
+      mediaPath: media?.absolutePath || null,
       mediaMimeType: media?.mimeType ?? null,
-      mediaFileName: media?.fileName ?? null,
+      mediaFileName,
       status: postStatus,
       scheduledAt: scheduledAt,
       createdAt: now,

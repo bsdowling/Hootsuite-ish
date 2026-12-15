@@ -29,6 +29,9 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) => {
     `[hootsuite-ish] LinkedIn mock: ${process.env.HOOTSUITE_ISH_LINKEDIN_MOCK === "1" || process.env.HOOTSUITE_ISH_LINKEDIN_MOCK === "true" ? "on" : "off"}`,
   );
   console.log(
+    `[hootsuite-ish] TikTok mock: ${process.env.HOOTSUITE_ISH_TIKTOK_MOCK === "1" || process.env.HOOTSUITE_ISH_TIKTOK_MOCK === "true" ? "on" : "off"}`,
+  );
+  console.log(
     `[hootsuite-ish] Scheduler: running (poll ${scheduler.getStatus().pollIntervalMs}ms) — machine must stay awake for scheduled posts`,
   );
 });

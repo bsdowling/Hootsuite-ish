@@ -10,10 +10,15 @@ export type PlatformId =
   | "tiktok";
 
 export type PublishMedia = {
-  /** Absolute path to a local image file (single image for M1). */
+  /** Absolute path to a local media file (image or video). */
   filePath: string;
   mimeType: string;
   fileName: string;
+  /**
+   * Public image URLs for TikTok photo/carousel (PULL_FROM_URL on a verified
+   * domain). When set, preferred over the local image path for TikTok photos.
+   */
+  photoUrls?: string[];
 };
 
 export type PublishInput = {

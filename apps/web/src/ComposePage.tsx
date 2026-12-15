@@ -178,6 +178,26 @@ export function ComposePage() {
     }
   }
 
+  async function onConnectTikTok() {
+    setAction({ status: "working", label: "Starting TikTok OAuth…" });
+    try {
+      const result = await startOAuth("tiktok");
+      if (result.ok) {
+        window.location.href = result.authorizeUrl;
+        return;
+      }
+      setAction({
+        status: "error",
+        message: result.message,
+      });
+    } catch (err) {
+      setAction({
+        status: "error",
+        message: err instanceof Error ? err.message : "Connect failed",
+      });
+    }
+  }
+
   async function onPublish() {
     if (selectedAccountIds.size === 0) {
       setAction({
@@ -282,7 +302,8 @@ export function ComposePage() {
   }
 
   const linkedInAccounts = accounts.filter((row) => row.platform === "linkedin");
-  const otherAccounts = accounts.filter((row) => row.platform !== "linkedin");
+  const tikTokAccounts = accounts.filter((row) => row.platform === "tiktok");
+  const otherAccounts = accounts.filter((row) => row.platform !== "linkedin" && row.platform !== "tiktok");
 
   return (
     <div className="compose">
@@ -385,10 +406,48 @@ export function ComposePage() {
         </div>
 
         <div className="destination-block">
+          <h3>TikTok</h3>
+          {tikTokAccounts.length === 0 ? (
+            <div className="empty-dest">
+              <p>No TikTok creator connected yet.</p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void onConnectTikTok()}
+                disabled={action.status === "working"}
+              >
+                Connect TikTok
+              </button>
+              <p className="field-hint">
+                Video-first Content Posting. Use <code>HOOTSUITE_ISH_TIKTOK_MOCK=1</code> offline.
+              </p>
+            </div>
+          ) : (
+            <ul className="account-list">
+              {tikTokAccounts.map((account) => (
+                <li key={account.id}>
+                  <label className="account-option">
+                    <input
+                      type="checkbox"
+                      checked={selectedAccountIds.has(account.id)}
+                      onChange={() => toggleAccount(account.id)}
+                    />
+                    <span>
+                      <strong>{account.displayName}</strong>
+                      <span className="muted"> · {account.accountId}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="destination-block">
           <h3>Other day-one platforms</h3>
           <ul className="stub-list">
             {platforms
-              .filter((platform) => !platform.enabled)
+              .filter((platform) => !platform.enabled && platform.id !== "tiktok")
               .map((platform) => (
                 <li key={platform.id} className="stub-row">
                   <div>

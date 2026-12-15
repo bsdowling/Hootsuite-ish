@@ -88,3 +88,40 @@ export function linkedInCredentialsConfigured(config = getLinkedInConfig()): boo
   }
   return Boolean(config.clientId && config.clientSecret);
 }
+
+
+export type TikTokAppConfig = {
+  clientKey: string;
+  clientSecret: string;
+  /** Exact redirect URI registered on the TikTok Login Kit product. */
+  redirectUri: string;
+  /** When true, OAuth + publish use an in-process mock (no TikTok network). */
+  mock: boolean;
+};
+
+export function tikTokRedirectUri(): string {
+  const fromEnv = process.env.TIKTOK_REDIRECT_URI?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return `${apiPublicOrigin()}/oauth/tiktok/callback`;
+}
+
+export function getTikTokConfig(): TikTokAppConfig {
+  const mock =
+    process.env.HOOTSUITE_ISH_TIKTOK_MOCK === "1" ||
+    process.env.HOOTSUITE_ISH_TIKTOK_MOCK === "true";
+  return {
+    clientKey: process.env.TIKTOK_CLIENT_KEY?.trim() ?? "",
+    clientSecret: process.env.TIKTOK_CLIENT_SECRET?.trim() ?? "",
+    redirectUri: tikTokRedirectUri(),
+    mock,
+  };
+}
+
+export function tikTokCredentialsConfigured(config = getTikTokConfig()): boolean {
+  if (config.mock) {
+    return true;
+  }
+  return Boolean(config.clientKey && config.clientSecret);
+}

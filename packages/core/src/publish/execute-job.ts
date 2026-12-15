@@ -127,16 +127,35 @@ export async function executeClaimedJob(input: {
   }
 
   try {
+    let photoUrls: string[] | undefined;
+    if (post.mediaFileName?.startsWith("__photo_urls__:")) {
+      try {
+        const parsed = JSON.parse(post.mediaFileName.slice("__photo_urls__:".length)) as unknown;
+        if (Array.isArray(parsed)) {
+          photoUrls = parsed.map(String).filter(Boolean);
+        }
+      } catch {
+        photoUrls = undefined;
+      }
+    }
+
+    const hasFile = Boolean(post.mediaPath && post.mediaMimeType);
+    const hasPhotoUrls = Boolean(photoUrls && photoUrls.length > 0);
     const result = await adapter.publish({
       caption: post.caption,
       externalAccountId: account.accountId,
       accessToken: token.accessToken,
       media:
-        post.mediaPath && post.mediaMimeType
+        hasFile || hasPhotoUrls
           ? {
-              filePath: post.mediaPath,
-              mimeType: post.mediaMimeType,
-              fileName: post.mediaFileName ?? "image",
+              filePath: post.mediaPath || "",
+              mimeType: post.mediaMimeType || "application/x-photo-urls",
+              fileName: hasPhotoUrls
+                ? photoUrls!.length > 1
+                  ? `carousel-${photoUrls!.length}.jpg`
+                  : "photo.jpg"
+                : (post.mediaFileName ?? "image"),
+              photoUrls,
             }
           : undefined,
     });

@@ -151,8 +151,8 @@ export const platformConstraints: Record<PlatformId, PlatformConstraint> = {
   tiktok: {
     id: "tiktok",
     label: "TikTok",
-    enabled: false,
-    stubMessage: "Coming in Phase D after sandbox + Content Posting API review.",
+    enabled: true,
+    stubMessage: null,
     supports: {
       textOnly: false,
       image: true,
