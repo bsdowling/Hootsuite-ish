@@ -1,0 +1,4 @@
+# Desktop (Tauri 2) expects a recent stable Rust.
+# Web/API work does not require Rust.
+[toolchain]
+channel = "stable"
