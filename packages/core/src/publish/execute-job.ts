@@ -139,10 +139,48 @@ export async function executeClaimedJob(input: {
       }
     }
 
+    let mediaItems:
+      | Array<{ filePath: string; mimeType: string; fileName: string }>
+      | undefined;
+    if (post.mediaItemsJson) {
+      try {
+        const parsed = JSON.parse(post.mediaItemsJson) as unknown;
+        if (Array.isArray(parsed)) {
+          mediaItems = parsed
+            .map((item) => {
+              const row = item as {
+                filePath?: string;
+                mimeType?: string;
+                fileName?: string;
+              };
+              if (!row.filePath || !row.mimeType) {
+                return null;
+              }
+              return {
+                filePath: row.filePath,
+                mimeType: row.mimeType,
+                fileName: row.fileName ?? "media",
+              };
+            })
+            .filter((item): item is { filePath: string; mimeType: string; fileName: string } =>
+              Boolean(item),
+            );
+        }
+      } catch {
+        mediaItems = undefined;
+      }
+    }
+
     const hasFile = Boolean(post.mediaPath && post.mediaMimeType);
     const hasPhotoUrls = Boolean(photoUrls && photoUrls.length > 0);
+    const raw = (token.raw ?? {}) as {
+      destinationKind?: "page" | "personal" | "instagram";
+      pageId?: string;
+      metaUserId?: string;
+    };
     const result = await adapter.publish({
       caption: post.caption,
+      title: post.title ?? undefined,
       externalAccountId: account.accountId,
       accessToken: token.accessToken,
       media:
@@ -158,6 +196,14 @@ export async function executeClaimedJob(input: {
               photoUrls,
             }
           : undefined,
+      mediaItems: mediaItems && mediaItems.length > 0 ? mediaItems : undefined,
+      meta: {
+        destinationKind:
+          (account.destinationKind as "page" | "personal" | "instagram" | null) ??
+          raw.destinationKind,
+        pageId: raw.pageId,
+        metaUserId: account.metaUserId ?? raw.metaUserId,
+      },
     });
 
     const publishedAt = new Date();

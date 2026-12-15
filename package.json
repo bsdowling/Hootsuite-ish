@@ -18,7 +18,8 @@
     "verify:media-pipeline": "pnpm --filter @hootsuite-ish/core verify:media-pipeline",
     "verify:tiktok-mock": "pnpm --filter @hootsuite-ish/core verify:tiktok-mock",
     "verify:x-mock": "pnpm --filter @hootsuite-ish/core verify:x-mock",
-    "verify:youtube-mock": "pnpm --filter @hootsuite-ish/core verify:youtube-mock"
+    "verify:youtube-mock": "pnpm --filter @hootsuite-ish/core verify:youtube-mock",
+    "verify:meta-mock": "pnpm --filter @hootsuite-ish/core verify:meta-mock"
   },
   "engines": {
     "node": ">=22"

@@ -12,6 +12,10 @@ export const accounts = sqliteTable("accounts", {
   tokenRef: text("token_ref").notNull(),
   scopes: text("scopes"),
   status: text("status").notNull().default("active"),
+  /** Meta destination: page | personal | instagram (null for other networks). */
+  destinationKind: text("destination_kind"),
+  /** Meta Facebook user id that owns this Page/IG/personal destination. */
+  metaUserId: text("meta_user_id"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });

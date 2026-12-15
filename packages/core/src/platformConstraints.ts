@@ -74,8 +74,8 @@ export const platformConstraints: Record<PlatformId, PlatformConstraint> = {
   facebook: {
     id: "facebook",
     label: "Facebook",
-    enabled: false,
-    stubMessage: "Coming in Phase B (Meta). Connect Pages + personal targets later.",
+    enabled: true,
+    stubMessage: null,
     supports: {
       textOnly: true,
       image: true,
@@ -93,9 +93,8 @@ export const platformConstraints: Record<PlatformId, PlatformConstraint> = {
   instagram: {
     id: "instagram",
     label: "Instagram",
-    enabled: false,
-    stubMessage:
-      "Coming in Phase B. Feed needs media (no text-only); connect via a Facebook Page linked to a Professional IG account.",
+    enabled: true,
+    stubMessage: null,
     supports: {
       textOnly: false,
       image: true,

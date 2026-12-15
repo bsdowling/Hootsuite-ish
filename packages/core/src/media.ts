@@ -84,3 +84,24 @@ export async function saveUploadedVideo(input: {
     hash: asset.hash,
   };
 }
+
+
+/** Image or video upload used by Meta multi-file publish. */
+export async function saveUploadedMedia(input: {
+  bytes: Buffer;
+  mimeType: string;
+  fileName: string;
+  dataDir?: string;
+}): Promise<{
+  absolutePath: string;
+  mimeType: string;
+  fileName: string;
+  assetId: string;
+  hash: string;
+}> {
+  const mime = input.mimeType.toLowerCase();
+  if (mime.startsWith("video/")) {
+    return saveUploadedVideo(input);
+  }
+  return saveUploadedImage(input);
+}
