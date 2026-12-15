@@ -2,7 +2,7 @@
 
 Local-only multi-platform social publisher for Britt Dowling. Compose once, then publish or schedule to Instagram, TikTok, LinkedIn, X, Facebook (multi-account), and YouTube — without a cloud deploy.
 
-**Milestone 1 live path:** Compose UI with platform constraints + LinkedIn OAuth/publish-now (text or single image), encrypted local tokens, Setup page, and job history. Scheduler and other platforms come later.
+**Milestone 1 live path:** Compose UI with platform constraints + LinkedIn OAuth/publish-now (text or single image), local schedule queue + in-app worker, encrypted local tokens, Setup page, and job history. Other platforms come later.
 
 ## Monorepo layout
 
@@ -113,6 +113,7 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 | `pnpm build` | Build packages + web |
 | `pnpm typecheck` | TypeScript across workspaces |
 | `pnpm --filter @hootsuite-ish/core verify:linkedin-mock` | Offline LinkedIn OAuth + publish smoke test |
+| `pnpm verify:scheduler-mock` | Offline schedule queue + worker smoke test |
 
 ## API surface
 
@@ -127,9 +128,10 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 | `GET /api/oauth/:platform/start` | LinkedIn live; others 501 |
 | `GET /oauth/:platform/callback` | LinkedIn OAuth callback |
 | `POST /api/publish` | LinkedIn live (JSON `accountIds` or form `accountId` + optional image) |
+| `POST /api/schedule` | Queue a pending job for the in-app worker |
+| `POST /api/scheduler/tick` | Force one worker tick (ops/tests) |
 
 ## Still follow-up plan todos
 
-- Local scheduler worker
 - Meta / X / YouTube / TikTok adapters
 - Media pipeline / ffmpeg beyond single-image upload

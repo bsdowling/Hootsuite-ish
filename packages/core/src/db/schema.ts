@@ -39,11 +39,18 @@ export const jobs = sqliteTable("jobs", {
   accountId: text("account_id")
     .notNull()
     .references(() => accounts.id),
+  /** pending → publishing → published | failed */
   status: text("status").notNull().default("pending"),
   attemptCount: integer("attempt_count").notNull().default(0),
   lastError: text("last_error"),
+  /** auth | transient | permanent — drives retry vs reconnect UI. */
+  errorKind: text("error_kind"),
   /** Platform post id / URN when publish succeeds. */
   externalPostId: text("external_post_id"),
+  /** First due time in UTC (ms). */
+  scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
+  /** Next poll/claim time in UTC (ms); equals scheduledAt until a retry backoff. */
+  nextAttemptAt: integer("next_attempt_at", { mode: "timestamp_ms" }),
   publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),

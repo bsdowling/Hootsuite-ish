@@ -18,7 +18,10 @@ type JobRow = {
   status: string;
   attemptCount: number;
   lastError: string | null;
+  errorKind?: string | null;
   externalPostId: string | null;
+  scheduledAt?: string | null;
+  nextAttemptAt?: string | null;
   publishedAt: string | null;
   createdAt: string;
   caption: string;
@@ -31,6 +34,11 @@ type SetupResponse = {
   localOnly: boolean;
   secretsBackend: string;
   dbPath: string;
+  scheduler?: {
+    running: boolean;
+    pollIntervalMs: number | null;
+    note: string;
+  };
   linkedin: {
     clientIdConfigured: boolean;
     clientSecretConfigured: boolean;
@@ -198,6 +206,7 @@ export function App() {
                 <thead>
                   <tr>
                     <th>When</th>
+                    <th>Scheduled</th>
                     <th>Account</th>
                     <th>Status</th>
                     <th>Caption</th>
@@ -208,6 +217,11 @@ export function App() {
                   {jobs.map((job) => (
                     <tr key={job.id}>
                       <td>{new Date(job.createdAt).toLocaleString()}</td>
+                      <td>
+                        {job.scheduledAt
+                          ? new Date(job.scheduledAt).toLocaleString()
+                          : "—"}
+                      </td>
                       <td>
                         {job.platform} · {job.accountDisplayName}
                       </td>
@@ -304,7 +318,16 @@ export function App() {
                   <span>Secrets</span>
                   <strong>{setup.secretsBackend}</strong>
                 </li>
+                <li>
+                  <span>Scheduler</span>
+                  <strong>
+                    {setup.scheduler?.running
+                      ? `running · ${setup.scheduler.pollIntervalMs ?? "?"}ms`
+                      : "not running"}
+                  </strong>
+                </li>
               </ul>
+              {setup.scheduler?.note && <p className="note">{setup.scheduler.note}</p>}
 
               <ol className="steps">
                 <li>

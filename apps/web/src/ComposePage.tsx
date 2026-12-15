@@ -8,9 +8,12 @@ import {
 import type { PublishRequest } from "@hootsuite-ish/core/publish";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
+  defaultScheduleLocalValue,
   fetchAccounts,
   fetchPlatforms,
+  localInputToIsoUtc,
   publishNow,
+  schedulePublish,
   startOAuth,
   type AccountRow,
 } from "./api";
@@ -48,6 +51,7 @@ export function ComposePage() {
     () => new Set(),
   );
   const [action, setAction] = useState<ActionState>({ status: "idle" });
+  const [scheduleLocal, setScheduleLocal] = useState(defaultScheduleLocalValue);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,6 +222,65 @@ export function ComposePage() {
     }
   }
 
+  async function onSchedule() {
+    if (selectedAccountIds.size === 0) {
+      setAction({
+        status: "error",
+        message: "Select at least one connected destination.",
+      });
+      return;
+    }
+
+    let scheduledAt: string;
+    try {
+      scheduledAt = localInputToIsoUtc(scheduleLocal);
+    } catch (err) {
+      setAction({
+        status: "error",
+        message: err instanceof Error ? err.message : "Invalid schedule time",
+      });
+      return;
+    }
+
+    const payload: PublishRequest = {
+      caption,
+      accountIds: [...selectedAccountIds],
+      media: image
+        ? {
+            kind: "image",
+            fileName: image.file.name,
+            mimeType: image.file.type || "application/octet-stream",
+            sizeBytes: image.file.size,
+          }
+        : undefined,
+    };
+
+    setAction({ status: "working", label: "Scheduling…" });
+    try {
+      const { body } = await schedulePublish(
+        { ...payload, scheduledAt },
+        image?.file ?? null,
+      );
+      if (body.ok) {
+        setAction({
+          status: "ok",
+          message: `Scheduled for ${new Date(body.scheduledAt).toLocaleString()}. Keep this app running and the machine awake.`,
+        });
+        setScheduleLocal(defaultScheduleLocalValue());
+        return;
+      }
+      setAction({
+        status: "error",
+        message: body.message,
+      });
+    } catch (err) {
+      setAction({
+        status: "error",
+        message: err instanceof Error ? err.message : "Schedule failed",
+      });
+    }
+  }
+
   const linkedInAccounts = accounts.filter((row) => row.platform === "linkedin");
   const otherAccounts = accounts.filter((row) => row.platform !== "linkedin");
 
@@ -296,8 +359,8 @@ export function ComposePage() {
                 Connect LinkedIn
               </button>
               <p className="field-hint">
-                Connect is stubbed until the oauth-linkedin worker lands — you&apos;ll see a clear
-                not-implemented message until then.
+                Configure LinkedIn credentials under Setup, or set{" "}
+                <code>HOOTSUITE_ISH_LINKEDIN_MOCK=1</code> for offline testing.
               </p>
             </div>
           ) : (
@@ -355,7 +418,7 @@ export function ComposePage() {
           )}
         </div>
 
-        <div className="actions">
+        <div className="actions schedule-actions">
           <button
             type="button"
             className="btn"
@@ -368,9 +431,28 @@ export function ComposePage() {
           >
             Publish now
           </button>
+          <label className="field schedule-field">
+            <span>Schedule for (local time → stored as UTC)</span>
+            <input
+              type="datetime-local"
+              value={scheduleLocal}
+              onChange={(event) => setScheduleLocal(event.target.value)}
+            />
+          </label>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => void onSchedule()}
+            disabled={
+              loading ||
+              action.status === "working" ||
+              selectedAccountIds.size === 0
+            }
+          >
+            Schedule
+          </button>
           <p className="field-hint">
-            Uses <code>POST /api/publish</code> with the typed payload. Expect a 501 stub until
-            LinkedIn publish is wired.
+            Scheduled posts publish while this app is running and this machine is awake.
           </p>
         </div>
 
