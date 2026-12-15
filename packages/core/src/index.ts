@@ -23,6 +23,17 @@ export type {
   PublishResult,
 } from "./platforms/types.js";
 export {
+  classifyPublishFailure,
+  computeBackoffMs,
+  MAX_PUBLISH_ATTEMPTS,
+  PublishError,
+} from "./publish/errors.js";
+export type { PublishErrorKind } from "./publish/errors.js";
+export { claimJob, executeClaimedJob } from "./publish/execute-job.js";
+export type { ExecuteJobResult } from "./publish/execute-job.js";
+export { createSchedulerWorker, schedulerPollIntervalMs } from "./scheduler/worker.js";
+export type { SchedulerWorker, SchedulerWorkerStatus } from "./scheduler/worker.js";
+export {
   evaluatePlatformConstraints,
   listPlatformConstraints,
   platformConstraints,

@@ -538,3 +538,30 @@ code {
 .status-failed {
   color: var(--error);
 }
+
+.schedule-actions {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.schedule-field span {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.85rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.schedule-field input[type="datetime-local"] {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink);
+}
+
+.status-pending,
+.status-publishing {
+  color: var(--warn, #9a6b2f);
+}

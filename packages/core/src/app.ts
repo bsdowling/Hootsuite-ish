@@ -21,6 +21,8 @@ import {
   type OAuthStartResponse,
   type PublishResponse,
 } from "./publish.js";
+import { executeClaimedJob } from "./publish/execute-job.js";
+import type { SchedulerWorker } from "./scheduler/worker.js";
 import type { SecretsBackend } from "./secrets/index.js";
 
 const KNOWN_CONSTRAINT_PLATFORMS = new Set<string>(Object.keys(platformConstraints));
@@ -45,10 +47,116 @@ function htmlEscape(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
+type ParsedPublishBody = {
+  caption: string;
+  accountId: string;
+  accountIds: string[];
+  composeShape: boolean;
+  scheduledAtRaw?: string;
+  media?: { absolutePath: string; mimeType: string; fileName: string };
+};
+
+async function parsePublishBody(c: {
+  req: {
+    header: (name: string) => string | undefined;
+    parseBody: (opts: { all: boolean }) => Promise<Record<string, unknown>>;
+    json: <T>() => Promise<T>;
+  };
+}): Promise<ParsedPublishBody> {
+  const contentType = c.req.header("content-type") ?? "";
+  let caption = "";
+  let accountId = "";
+  let accountIds: string[] = [];
+  let composeShape = false;
+  let scheduledAtRaw: string | undefined;
+  let media: ParsedPublishBody["media"];
+
+  if (contentType.includes("multipart/form-data")) {
+    const form = await c.req.parseBody({ all: true });
+    caption = String(form.caption ?? "");
+    accountId = String(form.accountId ?? "");
+    const many = form.accountIds;
+    if (Array.isArray(many)) {
+      accountIds = many.map(String).filter(Boolean);
+      composeShape = true;
+    } else if (typeof many === "string" && many) {
+      accountIds = [many];
+      composeShape = true;
+    }
+    if (form.scheduledAt !== undefined && form.scheduledAt !== null && form.scheduledAt !== "") {
+      scheduledAtRaw = String(form.scheduledAt);
+    }
+    const file = form.image;
+    if (file && typeof file === "object" && "arrayBuffer" in file) {
+      const upload = file as File;
+      const bytes = Buffer.from(await upload.arrayBuffer());
+      media = saveUploadedImage({
+        bytes,
+        mimeType: upload.type || "application/octet-stream",
+        fileName: upload.name || "image.jpg",
+      });
+    }
+  } else {
+    const body = await c.req.json<unknown>();
+    if (isPublishRequest(body)) {
+      composeShape = true;
+      caption = body.caption;
+      accountIds = body.accountIds;
+      if (body.media?.localPath) {
+        media = {
+          absolutePath: body.media.localPath,
+          mimeType: body.media.mimeType,
+          fileName: body.media.fileName,
+        };
+      }
+      const maybeSchedule = body as { scheduledAt?: string };
+      scheduledAtRaw = maybeSchedule.scheduledAt;
+    } else {
+      const legacy = body as {
+        caption?: string;
+        accountId?: string;
+        accountIds?: string[];
+        scheduledAt?: string;
+      };
+      caption = legacy.caption ?? "";
+      accountId = legacy.accountId ?? "";
+      scheduledAtRaw = legacy.scheduledAt;
+      if (Array.isArray(legacy.accountIds) && legacy.accountIds.length > 0) {
+        accountIds = legacy.accountIds.filter((id) => typeof id === "string");
+        composeShape = true;
+      }
+    }
+  }
+
+  if (accountIds.length === 0 && accountId) {
+    accountIds = [accountId];
+  }
+  if (!accountId && accountIds.length === 1) {
+    accountId = accountIds[0]!;
+  }
+
+  return { caption, accountId, accountIds, composeShape, scheduledAtRaw, media };
+}
+
+function parseScheduledAtUtc(raw: string): Date {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error("scheduledAt is required");
+  }
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(
+      "scheduledAt must be a valid ISO-8601 datetime (UTC preferred, e.g. 2026-12-15T22:00:00.000Z).",
+    );
+  }
+  return date;
+}
+
 export function createApp(deps: {
   db: AppDatabase;
   secrets: SecretsBackend;
   dbPath: string;
+  scheduler?: SchedulerWorker | null;
 }) {
   const app = new Hono<AppEnv>();
 
@@ -69,12 +177,22 @@ export function createApp(deps: {
   });
 
   app.get("/api/health", (c) => {
+    const scheduler = deps.scheduler?.getStatus() ?? null;
     return c.json({
       ok: true,
       service: "hootsuite-ish",
       secretsBackend: c.get("secrets").kind,
       dbPath: c.get("dbPath"),
       timestamp: new Date().toISOString(),
+      scheduler: scheduler
+        ? {
+            running: scheduler.running,
+            pollIntervalMs: scheduler.pollIntervalMs,
+            lastTickAt: scheduler.lastTickAt,
+            processed: scheduler.processed,
+            lastError: scheduler.lastError,
+          }
+        : { running: false, message: "Scheduler not attached to this process." },
     });
   });
 
@@ -89,11 +207,17 @@ export function createApp(deps: {
       displayName: adapter.displayName,
       capabilities: adapter.capabilities,
     }));
+    const scheduler = deps.scheduler?.getStatus() ?? null;
     return c.json({
       localOnly: true,
       secretsBackend: c.get("secrets").kind,
       dbPath: c.get("dbPath"),
       platforms: adapters,
+      scheduler: {
+        running: scheduler?.running ?? false,
+        pollIntervalMs: scheduler?.pollIntervalMs ?? null,
+        note: "Scheduled posts publish while this app (API process) is running and the machine is awake. Optional OS login-item later.",
+      },
       linkedin: {
         clientIdConfigured: Boolean(linkedin.clientId),
         clientSecretConfigured: Boolean(linkedin.clientSecret),
@@ -105,6 +229,7 @@ export function createApp(deps: {
           "LINKEDIN_CLIENT_SECRET",
           "LINKEDIN_REDIRECT_URI (optional)",
           "HOOTSUITE_ISH_LINKEDIN_MOCK (optional, set to 1 for offline mock)",
+          "HOOTSUITE_ISH_SCHEDULER_POLL_MS (optional, default 5000)",
         ],
         products: [
           "Sign In with LinkedIn using OpenID Connect",
@@ -151,15 +276,20 @@ export function createApp(deps: {
         status: jobs.status,
         attemptCount: jobs.attemptCount,
         lastError: jobs.lastError,
+        errorKind: jobs.errorKind,
         externalPostId: jobs.externalPostId,
+        scheduledAt: jobs.scheduledAt,
+        nextAttemptAt: jobs.nextAttemptAt,
         publishedAt: jobs.publishedAt,
         createdAt: jobs.createdAt,
         updatedAt: jobs.updatedAt,
         postId: jobs.postId,
+        postStatus: posts.status,
         caption: posts.caption,
         mediaFileName: posts.mediaFileName,
         accountId: accounts.id,
         accountDisplayName: accounts.displayName,
+        accountStatus: accounts.status,
         platform: accounts.platform,
       })
       .from(jobs)
@@ -178,7 +308,7 @@ export function createApp(deps: {
         const constraint = platformConstraints[platform];
         const body: OAuthStartResponse = {
           ok: false,
-          error: constraint.enabled ? "not_implemented" : "not_implemented",
+          error: "not_implemented",
           platform,
           message:
             constraint.stubMessage ??
@@ -221,16 +351,14 @@ export function createApp(deps: {
           400,
         );
       }
-      const body = {
-        ok: true as const,
+      return c.json({
+        ok: true,
         platform,
         authorizeUrl: started.authorizationUrl,
-        // Kept for LinkedIn verify script + Setup/Connect callers.
         authorizationUrl: started.authorizationUrl,
         state: started.state,
         redirectUri,
-      };
-      return c.json(body);
+      });
     } catch (err) {
       return c.json(
         {
@@ -332,109 +460,95 @@ export function createApp(deps: {
     }
   });
 
+  async function createPostAndJob(input: {
+    db: AppDatabase;
+    caption: string;
+    accountId: string;
+    media?: ParsedPublishBody["media"];
+    /** When set, job stays pending until the worker claims it. */
+    scheduledAt: Date | null;
+  }): Promise<{ postId: string; jobId: string; account: typeof accounts.$inferSelect }> {
+    const { db, caption, accountId, media, scheduledAt } = input;
+
+    if (!accountId) {
+      throw Object.assign(new Error("accountId is required"), { status: 400 as const });
+    }
+    if (!caption.trim() && !media) {
+      throw Object.assign(new Error("Provide caption text and/or a single image."), {
+        status: 400 as const,
+      });
+    }
+
+    const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId));
+    if (!account || (account.status !== "active" && account.status !== "needs_reconnect")) {
+      throw Object.assign(new Error("Connect an account first."), { status: 404 as const });
+    }
+    if (account.status === "needs_reconnect") {
+      throw Object.assign(
+        new Error("Account needs reconnect. Reconnect LinkedIn before publishing."),
+        { status: 401 as const },
+      );
+    }
+
+    const adapter = getPlatformAdapter(account.platform);
+    if (!adapter) {
+      throw Object.assign(new Error(`No publish adapter for ${account.platform}.`), {
+        status: 501 as const,
+      });
+    }
+
+    const now = new Date();
+    const postId = newId("post");
+    const jobId = newId("job");
+    const dueAt = scheduledAt ?? now;
+    const postStatus = scheduledAt ? "scheduled" : "publishing";
+    const jobStatus = scheduledAt ? "pending" : "publishing";
+
+    await db.insert(posts).values({
+      id: postId,
+      caption,
+      mediaPath: media?.absolutePath ?? null,
+      mediaMimeType: media?.mimeType ?? null,
+      mediaFileName: media?.fileName ?? null,
+      status: postStatus,
+      scheduledAt: scheduledAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    await db.insert(jobs).values({
+      id: jobId,
+      postId,
+      accountId: account.id,
+      status: jobStatus,
+      attemptCount: scheduledAt ? 0 : 1,
+      scheduledAt: dueAt,
+      nextAttemptAt: dueAt,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return { postId, jobId, account };
+  }
+
   app.post("/api/publish", async (c) => {
     const db = c.get("db");
     const secrets = c.get("secrets");
-    const contentType = c.req.header("content-type") ?? "";
 
-    let caption = "";
-    let accountIds: string[] = [];
-    let media:
-      | { absolutePath: string; mimeType: string; fileName: string }
-      | undefined;
-    let composeShape = false;
-
+    let parsed: ParsedPublishBody;
     try {
-      if (contentType.includes("multipart/form-data")) {
-        const form = await c.req.parseBody({ all: true });
-        caption = String(form.caption ?? "");
-        const single = String(form.accountId ?? "");
-        const many = form.accountIds;
-        if (Array.isArray(many)) {
-          accountIds = many.map(String).filter(Boolean);
-          composeShape = true;
-        } else if (typeof many === "string" && many) {
-          accountIds = [many];
-          composeShape = true;
-        } else if (single) {
-          accountIds = [single];
-        }
-        const file = form.image;
-        if (file && typeof file === "object" && "arrayBuffer" in file) {
-          const bytes = Buffer.from(await file.arrayBuffer());
-          media = saveUploadedImage({
-            bytes,
-            mimeType: file.type || "application/octet-stream",
-            fileName: file.name || "image.jpg",
-          });
-        }
-      } else {
-        const body = await c.req.json<unknown>();
-        if (isPublishRequest(body)) {
-          composeShape = true;
-          caption = body.caption;
-          accountIds = body.accountIds;
-          if (body.media?.localPath) {
-            media = {
-              absolutePath: body.media.localPath,
-              mimeType: body.media.mimeType,
-              fileName: body.media.fileName,
-            };
-          }
-        } else {
-          const legacy = body as {
-            caption?: string;
-            accountId?: string;
-            accountIds?: string[];
-          };
-          caption = legacy.caption ?? "";
-          if (Array.isArray(legacy.accountIds) && legacy.accountIds.length > 0) {
-            accountIds = legacy.accountIds.filter((id) => typeof id === "string");
-            composeShape = true;
-          } else if (legacy.accountId) {
-            accountIds = [legacy.accountId];
-          }
-        }
-      }
+      parsed = await parsePublishBody(c);
     } catch (err) {
-      const response: PublishResponse = {
-        ok: false,
-        error: "validation_error",
-        message: err instanceof Error ? err.message : "Invalid publish body",
-      };
-      return c.json(response, 400);
+      return c.json(
+        {
+          error: "bad_request",
+          message: err instanceof Error ? err.message : "Invalid publish body",
+        },
+        400,
+      );
     }
 
-    if (accountIds.length === 0) {
-      const response: PublishResponse = {
-        ok: false,
-        error: "validation_error",
-        message: "Select at least one destination account (accountId or accountIds).",
-      };
-      return c.json(response, 400);
-    }
-    if (!caption.trim() && !media) {
-      const response: PublishResponse = {
-        ok: false,
-        error: "validation_error",
-        message: "Provide caption text and/or a single image.",
-      };
-      return c.json(response, 400);
-    }
-
-    const rows = await db.select().from(accounts);
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const missing = accountIds.filter((id) => !byId.has(id));
-    if (missing.length > 0) {
-      const response: PublishResponse = {
-        ok: false,
-        error: "validation_error",
-        message: `Unknown account id(s): ${missing.join(", ")}`,
-        details: { missing },
-      };
-      return c.json(response, 400);
-    }
-
+    const targets = parsed.accountIds.length > 0 ? parsed.accountIds : [parsed.accountId];
     const jobIds: string[] = [];
     const results: Array<{
       accountId: string;
@@ -445,122 +559,47 @@ export function createApp(deps: {
       postId?: string;
     }> = [];
 
-    for (const accountId of accountIds) {
-      const account = byId.get(accountId)!;
-      if (account.status !== "active") {
-        results.push({
-          accountId,
-          status: "failed",
-          error: "Account is not active. Reconnect it first.",
-        });
-        continue;
-      }
-
-      const adapter = getPlatformAdapter(account.platform);
-      if (!adapter) {
-        results.push({
-          accountId,
-          status: "failed",
-          error: `No publish adapter for ${account.platform}.`,
-        });
-        continue;
-      }
-
-      const token = await secrets.get(account.tokenRef);
-      if (!token?.accessToken) {
-        results.push({
-          accountId,
-          status: "failed",
-          error: "Stored token missing. Reconnect the account.",
-        });
-        continue;
-      }
-
-      const now = new Date();
-      const postId = newId("post");
-      const jobId = newId("job");
-      jobIds.push(jobId);
-
-      await db.insert(posts).values({
-        id: postId,
-        caption,
-        mediaPath: media?.absolutePath ?? null,
-        mediaMimeType: media?.mimeType ?? null,
-        mediaFileName: media?.fileName ?? null,
-        status: "publishing",
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      await db.insert(jobs).values({
-        id: jobId,
-        postId,
-        accountId: account.id,
-        status: "publishing",
-        attemptCount: 1,
-        createdAt: now,
-        updatedAt: now,
-      });
-
+    for (const accountId of targets) {
+      let created: Awaited<ReturnType<typeof createPostAndJob>>;
       try {
-        const result = await adapter.publish({
-          caption,
-          externalAccountId: account.accountId,
-          accessToken: token.accessToken,
-          media: media
-            ? {
-                filePath: media.absolutePath,
-                mimeType: media.mimeType,
-                fileName: media.fileName,
-              }
-            : undefined,
+        created = await createPostAndJob({
+          db,
+          caption: parsed.caption,
+          accountId,
+          media: parsed.media,
+          scheduledAt: null,
         });
+      } catch (err) {
+        results.push({
+          accountId,
+          status: "failed",
+          error: err instanceof Error ? err.message : "Could not create publish job",
+        });
+        continue;
+      }
 
-        const publishedAt = new Date();
-        await db
-          .update(jobs)
-          .set({
-            status: "published",
-            externalPostId: result.externalPostId,
-            publishedAt,
-            updatedAt: publishedAt,
-            lastError: null,
-          })
-          .where(eq(jobs.id, jobId));
-        await db
-          .update(posts)
-          .set({ status: "published", updatedAt: publishedAt })
-          .where(eq(posts.id, postId));
+      const result = await executeClaimedJob({
+        db,
+        secrets,
+        jobId: created.jobId,
+      });
+      jobIds.push(created.jobId);
 
+      if (result.status === "published") {
         results.push({
           accountId,
           status: "published",
           externalPostId: result.externalPostId,
-          jobId,
-          postId,
+          jobId: created.jobId,
+          postId: created.postId,
         });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Publish failed";
-        const failedAt = new Date();
-        await db
-          .update(jobs)
-          .set({
-            status: "failed",
-            lastError: message,
-            updatedAt: failedAt,
-          })
-          .where(eq(jobs.id, jobId));
-        await db
-          .update(posts)
-          .set({ status: "failed", updatedAt: failedAt })
-          .where(eq(posts.id, postId));
-
+      } else {
         results.push({
           accountId,
           status: "failed",
-          error: message,
-          jobId,
-          postId,
+          error: result.lastError,
+          jobId: created.jobId,
+          postId: created.postId,
         });
       }
     }
@@ -568,7 +607,7 @@ export function createApp(deps: {
     const allOk = results.length > 0 && results.every((r) => r.status === "published");
     const first = results[0];
 
-    if (composeShape) {
+    if (parsed.composeShape) {
       if (!allOk) {
         const response: PublishResponse = {
           ok: false,
@@ -594,8 +633,7 @@ export function createApp(deps: {
       return c.json(response);
     }
 
-    // Legacy single-account LinkedIn verify / Setup Publish tab shape.
-    if (!allOk || !first) {
+    if (!allOk || !first?.jobId) {
       return c.json(
         {
           ok: false,
@@ -620,5 +658,116 @@ export function createApp(deps: {
     });
   });
 
+  app.post("/api/schedule", async (c) => {
+    const db = c.get("db");
+
+    let parsed: ParsedPublishBody;
+    try {
+      parsed = await parsePublishBody(c);
+    } catch (err) {
+      return c.json(
+        {
+          error: "bad_request",
+          message: err instanceof Error ? err.message : "Invalid schedule body",
+        },
+        400,
+      );
+    }
+
+    if (!parsed.scheduledAtRaw) {
+      return c.json(
+        {
+          error: "bad_request",
+          message: "scheduledAt is required (ISO-8601 UTC datetime).",
+        },
+        400,
+      );
+    }
+
+    let scheduledAt: Date;
+    try {
+      scheduledAt = parseScheduledAtUtc(parsed.scheduledAtRaw);
+    } catch (err) {
+      return c.json(
+        {
+          error: "bad_request",
+          message: err instanceof Error ? err.message : "Invalid scheduledAt",
+        },
+        400,
+      );
+    }
+
+    const now = new Date();
+    if (scheduledAt.getTime() < now.getTime() - 5_000) {
+      return c.json(
+        {
+          error: "bad_request",
+          message: "scheduledAt must be in the future (UTC).",
+        },
+        400,
+      );
+    }
+
+    const targets = parsed.accountIds.length > 0 ? parsed.accountIds : [parsed.accountId];
+    const createdJobs: Array<{ jobId: string; postId: string; accountId: string }> = [];
+    for (const accountId of targets) {
+      try {
+        const created = await createPostAndJob({
+          db,
+          caption: parsed.caption,
+          accountId,
+          media: parsed.media,
+          scheduledAt,
+        });
+        createdJobs.push({ jobId: created.jobId, postId: created.postId, accountId });
+      } catch (err) {
+        const statusCode = httpStatusFromErr(err);
+        return c.json(
+          {
+            error: "bad_request",
+            message: err instanceof Error ? err.message : "Could not create scheduled job",
+          },
+          statusCode,
+        );
+      }
+    }
+
+    // Nudge the in-process worker so near-term schedules don't wait a full poll.
+    if (deps.scheduler?.getStatus().running) {
+      void deps.scheduler.tick();
+    }
+
+    const first = createdJobs[0]!;
+    return c.json({
+      ok: true,
+      jobId: first.jobId,
+      postId: first.postId,
+      jobIds: createdJobs.map((j) => j.jobId),
+      status: "pending",
+      scheduledAt: scheduledAt.toISOString(),
+      message:
+        "Queued. Scheduled posts publish while this app is running and this machine is awake.",
+    });
+  });
+
+  // Test/ops helper: force one scheduler tick (no-op if worker not attached).
+  app.post("/api/scheduler/tick", async (c) => {
+    if (!deps.scheduler) {
+      return c.json({ ok: false, error: "scheduler_unavailable" }, 503);
+    }
+    const processed = await deps.scheduler.tick();
+    return c.json({ ok: true, processed, status: deps.scheduler.getStatus() });
+  });
+
   return app;
+}
+
+function httpStatusFromErr(err: unknown): 400 | 401 | 404 | 500 | 501 {
+  if (err && typeof err === "object" && "status" in err) {
+    const status = (err as { status?: unknown }).status;
+    if (status === 400 || status === 401 || status === 404 || status === 501) {
+      return status;
+    }
+  }
+  return 500;
 }

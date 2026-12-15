@@ -86,3 +86,54 @@ export async function publishNow(
   });
   return { status: res.status, body: await readJson<PublishResponse>(res) };
 }
+
+export type ScheduleResponse =
+  | {
+      ok: true;
+      jobId: string;
+      postId: string;
+      jobIds?: string[];
+      status: "pending";
+      scheduledAt: string;
+      message: string;
+    }
+  | { ok: false; error?: string; message: string };
+
+/** Local datetime-local value → ISO UTC for the API. */
+export function localInputToIsoUtc(localValue: string): string {
+  const date = new Date(localValue);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("Invalid schedule datetime");
+  }
+  return date.toISOString();
+}
+
+export function defaultScheduleLocalValue(minutesAhead = 2): string {
+  const date = new Date(Date.now() + minutesAhead * 60_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export async function schedulePublish(
+  body: PublishRequest & { scheduledAt: string },
+  imageFile?: File | null,
+): Promise<{ status: number; body: ScheduleResponse }> {
+  if (imageFile) {
+    const form = new FormData();
+    form.set("caption", body.caption);
+    for (const id of body.accountIds) {
+      form.append("accountIds", id);
+    }
+    form.set("scheduledAt", body.scheduledAt);
+    form.set("image", imageFile);
+    const res = await fetch("/api/schedule", { method: "POST", body: form });
+    return { status: res.status, body: await readJson<ScheduleResponse>(res) };
+  }
+
+  const res = await fetch("/api/schedule", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await readJson<ScheduleResponse>(res) };
+}

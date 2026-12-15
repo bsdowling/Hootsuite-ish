@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import { apiListenPort, loadLocalEnvFile } from "./config.js";
 import { createDb } from "./db/index.js";
 import { defaultDataDir, defaultDbPath } from "./paths.js";
+import { createSchedulerWorker } from "./scheduler/worker.js";
 import { createDefaultSecretsBackend } from "./secrets/index.js";
 
 loadLocalEnvFile();
@@ -15,7 +16,10 @@ process.env.HOOTSUITE_ISH_DB_PATH ??= defaultDbPath();
 
 const { db, dbPath } = createDb(process.env.HOOTSUITE_ISH_DB_PATH);
 const secrets = createDefaultSecretsBackend();
-const app = createApp({ db, secrets, dbPath });
+const scheduler = createSchedulerWorker({ db, secrets });
+const app = createApp({ db, secrets, dbPath, scheduler });
+
+scheduler.start();
 
 serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) => {
   console.log(`[hootsuite-ish] API listening on http://127.0.0.1:${info.port}`);
@@ -23,5 +27,8 @@ serve({ fetch: app.fetch, port, hostname: "127.0.0.1" }, (info) => {
   console.log(`[hootsuite-ish] Secrets backend: ${secrets.kind}`);
   console.log(
     `[hootsuite-ish] LinkedIn mock: ${process.env.HOOTSUITE_ISH_LINKEDIN_MOCK === "1" || process.env.HOOTSUITE_ISH_LINKEDIN_MOCK === "true" ? "on" : "off"}`,
+  );
+  console.log(
+    `[hootsuite-ish] Scheduler: running (poll ${scheduler.getStatus().pollIntervalMs}ms) — machine must stay awake for scheduled posts`,
   );
 });

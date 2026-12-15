@@ -61,7 +61,10 @@ function migrate(sqlite: Database.Database): void {
       status TEXT NOT NULL DEFAULT 'pending',
       attempt_count INTEGER NOT NULL DEFAULT 0,
       last_error TEXT,
+      error_kind TEXT,
       external_post_id TEXT,
+      scheduled_at INTEGER,
+      next_attempt_at INTEGER,
       published_at INTEGER,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
@@ -81,6 +84,16 @@ function migrate(sqlite: Database.Database): void {
   if (!columnExists(sqlite, "jobs", "external_post_id")) {
     sqlite.exec(`ALTER TABLE jobs ADD COLUMN external_post_id TEXT`);
   }
+  if (!columnExists(sqlite, "jobs", "error_kind")) {
+    sqlite.exec(`ALTER TABLE jobs ADD COLUMN error_kind TEXT`);
+  }
+  if (!columnExists(sqlite, "jobs", "scheduled_at")) {
+    sqlite.exec(`ALTER TABLE jobs ADD COLUMN scheduled_at INTEGER`);
+  }
+  if (!columnExists(sqlite, "jobs", "next_attempt_at")) {
+    sqlite.exec(`ALTER TABLE jobs ADD COLUMN next_attempt_at INTEGER`);
+  }
+
 }
 
 export function createDb(dbPath = resolveDbPath()) {
