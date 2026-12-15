@@ -49,6 +49,15 @@ type SetupResponse = {
     products: string[];
     scopes: string[];
   };
+  tiktok?: {
+    clientKeyConfigured: boolean;
+    clientSecretConfigured: boolean;
+    credentialsReady: boolean;
+    redirectUri: string;
+    mockMode: boolean;
+    envVars: string[];
+    notes?: string[];
+  };
   platforms: Array<{
     platform: string;
     displayName: string;
@@ -367,6 +376,43 @@ LINKEDIN_CLIENT_SECRET=...
                 Requested scopes: {setup.linkedin.scopes.join(", ")}. Env keys watched:{" "}
                 {setup.linkedin.envVars.join(", ")}.
               </p>
+
+              {setup.tiktok && (
+                <>
+                  <h2>Setup · TikTok Login Kit</h2>
+                  <ul className="meta">
+                    <li>
+                      <span>Client key</span>
+                      <strong>
+                        {setup.tiktok.clientKeyConfigured ? "configured" : "missing"}
+                      </strong>
+                    </li>
+                    <li>
+                      <span>Client secret</span>
+                      <strong>
+                        {setup.tiktok.clientSecretConfigured ? "configured" : "missing"}
+                      </strong>
+                    </li>
+                    <li>
+                      <span>Ready</span>
+                      <strong>{setup.tiktok.credentialsReady ? "yes" : "no"}</strong>
+                    </li>
+                    <li>
+                      <span>Mock mode</span>
+                      <strong>{setup.tiktok.mockMode ? "on" : "off"}</strong>
+                    </li>
+                    <li>
+                      <span>Redirect URI</span>
+                      <code>{setup.tiktok.redirectUri}</code>
+                    </li>
+                  </ul>
+                  {setup.tiktok.notes?.map((note) => (
+                    <p key={note} className="note">
+                      {note}
+                    </p>
+                  ))}
+                </>
+              )}
             </>
           )}
         </section>

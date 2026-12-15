@@ -15,7 +15,8 @@
     "typecheck": "pnpm -r typecheck",
     "verify:linkedin-mock": "pnpm --filter @hootsuite-ish/core verify:linkedin-mock",
     "verify:scheduler-mock": "pnpm --filter @hootsuite-ish/core verify:scheduler-mock",
-    "verify:media-pipeline": "pnpm --filter @hootsuite-ish/core verify:media-pipeline"
+    "verify:media-pipeline": "pnpm --filter @hootsuite-ish/core verify:media-pipeline",
+    "verify:tiktok-mock": "pnpm --filter @hootsuite-ish/core verify:tiktok-mock"
   },
   "engines": {
     "node": ">=22"

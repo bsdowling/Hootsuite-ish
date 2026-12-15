@@ -4,16 +4,20 @@ export {
   apiListenPort,
   apiPublicOrigin,
   getLinkedInConfig,
+  getTikTokConfig,
   linkedInCredentialsConfigured,
   linkedInRedirectUri,
   loadLocalEnvFile,
+  tikTokCredentialsConfigured,
+  tikTokRedirectUri,
   webAppOrigin,
 } from "./config.js";
-export type { LinkedInAppConfig } from "./config.js";
+export type { LinkedInAppConfig, TikTokAppConfig } from "./config.js";
 export { createDb } from "./db/index.js";
 export type { AppDatabase } from "./db/index.js";
 export * from "./db/schema.js";
 export { createLinkedInAdapter, LinkedInAdapter } from "./platforms/linkedin/adapter.js";
+export { createTikTokAdapter, TikTokAdapter } from "./platforms/tiktok/adapter.js";
 export { getPlatformAdapter, listRegisteredAdapters } from "./platforms/registry.js";
 export type {
   ConnectedProfile,
