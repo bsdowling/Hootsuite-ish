@@ -10,11 +10,12 @@ export type AccountRow = {
   platform: string;
   accountId: string;
   displayName: string;
-  tokenRef: string;
+  /** Omitted from API responses — tokens stay in the secrets vault. */
+  tokenRef?: string;
   scopes: string | null;
   status: string;
-  createdAt: string | Date;
-  updatedAt: string | Date;
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
 };
 
 export type HealthResponse = {
@@ -60,10 +61,24 @@ export async function startOAuth(platform: string): Promise<OAuthStartResponse> 
   return readJson<OAuthStartResponse>(res);
 }
 
-export async function publishNow(body: PublishRequest): Promise<{
+export async function publishNow(
+  body: PublishRequest,
+  imageFile?: File | null,
+): Promise<{
   status: number;
   body: PublishResponse;
 }> {
+  if (imageFile) {
+    const form = new FormData();
+    form.set("caption", body.caption);
+    for (const id of body.accountIds) {
+      form.append("accountIds", id);
+    }
+    form.set("image", imageFile);
+    const res = await fetch("/api/publish", { method: "POST", body: form });
+    return { status: res.status, body: await readJson<PublishResponse>(res) };
+  }
+
   const res = await fetch("/api/publish", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

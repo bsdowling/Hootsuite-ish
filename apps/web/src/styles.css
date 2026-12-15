@@ -424,3 +424,117 @@ code {
     flex-direction: column;
   }
 }
+
+/* LinkedIn Setup / Jobs (merged from oauth-linkedin) */
+.flash {
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.55);
+  line-height: 1.4;
+}
+
+.flash.success {
+  color: var(--ok);
+  border-color: rgba(15, 106, 92, 0.35);
+}
+
+.flash.error {
+  color: var(--error);
+  border-color: rgba(139, 46, 46, 0.35);
+}
+
+.linkish {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.account-row {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.account-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.steps {
+  margin: 1.1rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--ink);
+  line-height: 1.55;
+}
+
+.steps li + li {
+  margin-top: 0.65rem;
+}
+
+.codeblock {
+  margin: 0.55rem 0 0;
+  padding: 0.75rem 0.85rem;
+  overflow-x: auto;
+  background: rgba(28, 26, 22, 0.06);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  white-space: pre-wrap;
+}
+
+.table-wrap {
+  margin-top: 0.85rem;
+  overflow-x: auto;
+}
+
+.jobs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.jobs th,
+.jobs td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.55rem 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.jobs th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.status {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.status-published {
+  color: var(--accent);
+}
+
+.status-failed {
+  color: var(--error);
+}

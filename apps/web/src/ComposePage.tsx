@@ -198,7 +198,7 @@ export function ComposePage() {
 
     setAction({ status: "working", label: "Publishing…" });
     try {
-      const { body } = await publishNow(payload);
+      const { body } = await publishNow(payload, image?.file ?? null);
       if (body.ok) {
         setAction({
           status: "ok",
