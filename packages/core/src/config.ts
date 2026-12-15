@@ -62,6 +62,11 @@ export function webAppOrigin(): string {
   );
 }
 
+function envFlag(name: string): boolean {
+  const value = process.env[name];
+  return value === "1" || value === "true";
+}
+
 export function linkedInRedirectUri(): string {
   const fromEnv = process.env.LINKEDIN_REDIRECT_URI?.trim();
   if (fromEnv) {
@@ -71,14 +76,11 @@ export function linkedInRedirectUri(): string {
 }
 
 export function getLinkedInConfig(): LinkedInAppConfig {
-  const mock =
-    process.env.HOOTSUITE_ISH_LINKEDIN_MOCK === "1" ||
-    process.env.HOOTSUITE_ISH_LINKEDIN_MOCK === "true";
   return {
     clientId: process.env.LINKEDIN_CLIENT_ID?.trim() ?? "",
     clientSecret: process.env.LINKEDIN_CLIENT_SECRET?.trim() ?? "",
     redirectUri: linkedInRedirectUri(),
-    mock,
+    mock: envFlag("HOOTSUITE_ISH_LINKEDIN_MOCK"),
   };
 }
 
@@ -108,14 +110,11 @@ export function tikTokRedirectUri(): string {
 }
 
 export function getTikTokConfig(): TikTokAppConfig {
-  const mock =
-    process.env.HOOTSUITE_ISH_TIKTOK_MOCK === "1" ||
-    process.env.HOOTSUITE_ISH_TIKTOK_MOCK === "true";
   return {
     clientKey: process.env.TIKTOK_CLIENT_KEY?.trim() ?? "",
     clientSecret: process.env.TIKTOK_CLIENT_SECRET?.trim() ?? "",
     redirectUri: tikTokRedirectUri(),
-    mock,
+    mock: envFlag("HOOTSUITE_ISH_TIKTOK_MOCK"),
   };
 }
 
@@ -124,4 +123,73 @@ export function tikTokCredentialsConfigured(config = getTikTokConfig()): boolean
     return true;
   }
   return Boolean(config.clientKey && config.clientSecret);
+}
+
+
+export type XAppConfig = {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  mock: boolean;
+};
+
+export type YouTubeAppConfig = {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  mock: boolean;
+};
+
+export function xRedirectUri(): string {
+  const fromEnv = process.env.X_REDIRECT_URI?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return `${apiPublicOrigin()}/oauth/x/callback`;
+}
+
+export function getXConfig(): XAppConfig {
+  return {
+    clientId: process.env.X_CLIENT_ID?.trim() ?? "",
+    clientSecret: process.env.X_CLIENT_SECRET?.trim() ?? "",
+    redirectUri: xRedirectUri(),
+    mock: envFlag("HOOTSUITE_ISH_X_MOCK"),
+  };
+}
+
+export function xCredentialsConfigured(config = getXConfig()): boolean {
+  if (config.mock) {
+    return true;
+  }
+  return Boolean(config.clientId);
+}
+
+export function youTubeRedirectUri(): string {
+  const fromEnv = process.env.YOUTUBE_REDIRECT_URI?.trim() ?? process.env.GOOGLE_REDIRECT_URI?.trim();
+  if (fromEnv) {
+    return fromEnv;
+  }
+  return `${apiPublicOrigin()}/oauth/youtube/callback`;
+}
+
+export function getYouTubeConfig(): YouTubeAppConfig {
+  return {
+    clientId:
+      process.env.YOUTUBE_CLIENT_ID?.trim() ??
+      process.env.GOOGLE_CLIENT_ID?.trim() ??
+      "",
+    clientSecret:
+      process.env.YOUTUBE_CLIENT_SECRET?.trim() ??
+      process.env.GOOGLE_CLIENT_SECRET?.trim() ??
+      "",
+    redirectUri: youTubeRedirectUri(),
+    mock: envFlag("HOOTSUITE_ISH_YOUTUBE_MOCK"),
+  };
+}
+
+export function youTubeCredentialsConfigured(config = getYouTubeConfig()): boolean {
+  if (config.mock) {
+    return true;
+  }
+  return Boolean(config.clientId && config.clientSecret);
 }

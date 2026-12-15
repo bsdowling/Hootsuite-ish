@@ -1,6 +1,6 @@
 import type { SecretRecord } from "../secrets/index.js";
 
-/** Platforms the monorepo will eventually support. Only LinkedIn is live in M1. */
+/** Platforms the monorepo will eventually support. */
 export type PlatformId =
   | "linkedin"
   | "facebook"
@@ -10,21 +10,28 @@ export type PlatformId =
   | "tiktok";
 
 export type PublishMedia = {
-  /** Absolute path to a local media file (image or video). */
+  /** Absolute path to a local media file. */
   filePath: string;
   mimeType: string;
   fileName: string;
-  /**
-   * Public image URLs for TikTok photo/carousel (PULL_FROM_URL on a verified
-   * domain). When set, preferred over the local image path for TikTok photos.
-   */
+  /** TikTok photo/carousel public URLs (PULL_FROM_URL). */
   photoUrls?: string[];
 };
 
 export type PublishInput = {
   caption: string;
+  /**
+   * Optional title (YouTube). When omitted, adapters may derive from caption.
+   */
+  title?: string;
+  /** Convenience single-file media (LinkedIn / single image). */
   media?: PublishMedia;
-  /** Platform account id / person id (not the local SQLite row id). */
+  /**
+   * Multi-file media. X: up to 4 images, or one video.
+   * Prefer this when more than one file is attached.
+   */
+  mediaItems?: PublishMedia[];
+  /** Platform account id / person id / channel id (not the local SQLite row id). */
   externalAccountId: string;
   accessToken: string;
 };
@@ -52,9 +59,29 @@ export type ConnectedProfile = {
   token: SecretRecord;
 };
 
+export type OAuthDestinationChoice = {
+  id: string;
+  displayName: string;
+  meta?: Record<string, unknown>;
+};
+
+/**
+ * OAuth finish either connects immediately (one identity) or asks the UI to
+ * pick a destination (YouTube channels, later Meta Pages).
+ */
+export type OAuthFinishResult =
+  | { kind: "connected"; profile: ConnectedProfile }
+  | {
+      kind: "choose_destination";
+      platform: PlatformId;
+      sessionId: string;
+      destinations: OAuthDestinationChoice[];
+      hint?: string;
+    };
+
 /**
  * One adapter per network. OAuth + publish share this contract so the
- * scheduler (later) and publish-now use the same code path.
+ * scheduler and publish-now use the same code path.
  */
 export interface PlatformAdapter {
   readonly platform: PlatformId;
@@ -64,10 +91,30 @@ export interface PlatformAdapter {
     text: boolean;
     singleImage: boolean;
     video: boolean;
+    /** True when the platform accepts multiple images in one post (X: up to 4). */
     carousel: boolean;
   };
 
   startOAuth(input: { redirectUri: string }): Promise<OAuthStartResult>;
-  finishOAuth(input: OAuthCallbackInput): Promise<ConnectedProfile>;
+  finishOAuth(input: OAuthCallbackInput): Promise<OAuthFinishResult>;
+  /**
+   * Complete a `choose_destination` OAuth session by selecting one destination.
+   * Only required for adapters that return that finish kind.
+   */
+  selectDestination?(input: {
+    sessionId: string;
+    destinationId: string;
+  }): Promise<ConnectedProfile>;
   publish(input: PublishInput): Promise<PublishResult>;
+}
+
+/** Resolve media list from publish input (mediaItems wins, else single media). */
+export function resolvePublishMedia(input: PublishInput): PublishMedia[] {
+  if (input.mediaItems && input.mediaItems.length > 0) {
+    return input.mediaItems;
+  }
+  if (input.media) {
+    return [input.media];
+  }
+  return [];
 }

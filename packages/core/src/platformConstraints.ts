@@ -113,8 +113,8 @@ export const platformConstraints: Record<PlatformId, PlatformConstraint> = {
   x: {
     id: "x",
     label: "X",
-    enabled: false,
-    stubMessage: "Coming in Phase C. Requires a paid X API tier for reliable posting.",
+    enabled: true,
+    stubMessage: null,
     supports: {
       textOnly: true,
       image: true,
@@ -132,8 +132,8 @@ export const platformConstraints: Record<PlatformId, PlatformConstraint> = {
   youtube: {
     id: "youtube",
     label: "YouTube",
-    enabled: false,
-    stubMessage: "Coming in Phase C. Video upload is the primary path; community images are out of MVP.",
+    enabled: true,
+    stubMessage: null,
     supports: {
       textOnly: false,
       image: false,

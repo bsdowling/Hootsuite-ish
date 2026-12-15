@@ -4,6 +4,7 @@ import { createOAuthState, consumeOAuthState } from "../oauth-state.js";
 import type {
   ConnectedProfile,
   OAuthCallbackInput,
+  OAuthFinishResult,
   OAuthStartResult,
   PlatformAdapter,
   PublishInput,
@@ -109,14 +110,15 @@ export class TikTokAdapter implements PlatformAdapter {
     };
   }
 
-  async finishOAuth(input: OAuthCallbackInput): Promise<ConnectedProfile> {
-    if (!consumeOAuthState(input.state, "tiktok")) {
+  async finishOAuth(input: OAuthCallbackInput): Promise<OAuthFinishResult> {
+    const consumed = consumeOAuthState(input.state, "tiktok");
+    if (!consumed.ok) {
       throw new Error("Invalid or expired OAuth state. Start Connect TikTok again.");
     }
 
     const config = this.getConfig();
     if (config.mock) {
-      return mockFinishOAuth(input);
+      return { kind: "connected", profile: mockFinishOAuth(input) };
     }
 
     requireCredentials(config);
@@ -136,20 +138,23 @@ export class TikTokAdapter implements PlatformAdapter {
         : undefined;
 
     return {
-      platform: "tiktok",
-      accountId: token.open_id,
-      displayName,
-      scopes: (token.scope ?? TIKTOK_SCOPES.join(","))
-        .split(/[,\s]+/)
-        .filter(Boolean),
-      token: {
-        accessToken: token.access_token,
-        refreshToken: token.refresh_token,
-        expiresAt,
-        raw: {
-          open_id: token.open_id,
-          scope: token.scope,
-          refresh_expires_in: token.refresh_expires_in,
+      kind: "connected",
+      profile: {
+        platform: "tiktok",
+        accountId: token.open_id,
+        displayName,
+        scopes: (token.scope ?? TIKTOK_SCOPES.join(","))
+          .split(/[,\s]+/)
+          .filter(Boolean),
+        token: {
+          accessToken: token.access_token,
+          refreshToken: token.refresh_token,
+          expiresAt,
+          raw: {
+            open_id: token.open_id,
+            scope: token.scope,
+            refresh_expires_in: token.refresh_expires_in,
+          },
         },
       },
     };

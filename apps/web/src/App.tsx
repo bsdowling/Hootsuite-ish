@@ -72,6 +72,40 @@ function readOAuthFlash(): { kind: "success" | "error"; message: string } | null
     return null;
   }
   const platform = params.get("platform") ?? "linkedin";
+  if (oauth === "choose_destination") {
+    const session = params.get("session");
+    window.history.replaceState({}, "", window.location.pathname);
+    if (platform === "youtube" && session) {
+      void (async () => {
+        try {
+          const pending = await fetch(`/api/oauth/youtube/pending/${session}`);
+          const body = (await pending.json()) as {
+            destinations?: Array<{ id: string; displayName: string }>;
+            hint?: string | null;
+          };
+          const first = body.destinations?.[0];
+          if (!first) {
+            return;
+          }
+          await fetch("/api/oauth/youtube/select", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId: session, destinationId: first.id }),
+          });
+        } catch {
+          // Setup / Compose can reconnect if auto-select fails.
+        }
+      })();
+      return {
+        kind: "success",
+        message: `Selecting ${platform} channel…`,
+      };
+    }
+    return {
+      kind: "success",
+      message: `Finish ${platform} destination selection.`,
+    };
+  }
   const message =
     params.get("message") ??
     (oauth === "success" ? `Connected ${platform}.` : "OAuth failed.");
