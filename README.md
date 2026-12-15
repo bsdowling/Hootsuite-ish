@@ -2,7 +2,7 @@
 
 Local-only multi-platform social publisher for Britt Dowling. Compose once, then publish or schedule to Instagram, TikTok, LinkedIn, X, Facebook (multi-account), and YouTube — without a cloud deploy.
 
-This repo is a **scaffold** (Milestone 1 foundation): Vite/React UI, Hono + SQLite API, encrypted local secrets stub, and a Tauri 2 desktop shell. Compose UI, OAuth, and publish adapters land in follow-up work.
+Local Milestone 1 spine: Vite/React UI (compose + status), Hono + SQLite API, encrypted local secrets stub, and a Tauri 2 desktop shell. LinkedIn OAuth/publish adapters and the scheduler land in follow-up work.
 
 ## Monorepo layout
 
@@ -39,7 +39,7 @@ Or both together:
 pnpm dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). The home screen calls `GET /api/health` and shows SQLite path + secrets backend.
+Open [http://localhost:5173](http://localhost:5173). **Compose** drafts caption + image and multi-selects destinations with per-platform constraint hints (`platformConstraints`). **Status** shows `GET /api/health` (SQLite path + secrets backend).
 
 ## Desktop (Tauri)
 
@@ -88,11 +88,19 @@ See `packages/core/src/secrets/index.ts` for the `SecretsBackend` interface and 
 | `pnpm build` | Build packages + web |
 | `pnpm typecheck` | TypeScript across workspaces |
 
-## Out of scope (this scaffold)
+## API surface (compose-related)
 
-- Compose UI / per-platform previews
-- LinkedIn (or any) OAuth + publish
+| Route | Status |
+| --- | --- |
+| `GET /api/health` | Live |
+| `GET /api/platforms` | Live — constraint catalog for the UI |
+| `GET /api/accounts` | Live — connected destinations from SQLite |
+| `GET /api/oauth/:platform/start` | Typed stub (501) until oauth-linkedin |
+| `POST /api/publish` | Validates compose payload; 501 until adapters |
+
+## Still follow-up plan todos
+
+- LinkedIn OAuth + publish-now
 - Local scheduler worker
+- Meta / X / YouTube / TikTok adapters
 - Media pipeline / ffmpeg
-
-Those are separate plan todos after this PR lands.
