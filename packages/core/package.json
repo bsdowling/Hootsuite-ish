@@ -16,7 +16,8 @@
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "verify:linkedin-mock": "tsx src/scripts/verify-linkedin-mock.ts",
-    "verify:scheduler-mock": "tsx src/scripts/verify-scheduler-mock.ts"
+    "verify:scheduler-mock": "tsx src/scripts/verify-scheduler-mock.ts",
+    "verify:media-pipeline": "tsx src/scripts/verify-media-pipeline.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.14.1",

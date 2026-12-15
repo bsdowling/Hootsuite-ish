@@ -34,6 +34,39 @@ export type { ExecuteJobResult } from "./publish/execute-job.js";
 export { createSchedulerWorker, schedulerPollIntervalMs } from "./scheduler/worker.js";
 export type { SchedulerWorker, SchedulerWorkerStatus } from "./scheduler/worker.js";
 export {
+  assertAllowedImageMime,
+  classifyMediaSet,
+  derivedMediaPath,
+  getMediaAsset,
+  getMediaAssetsByIds,
+  getPlatformConstraints as getMediaPlatformConstraints,
+  ingestMediaBytes,
+  isFfprobeAvailable,
+  listMediaLibrary,
+  listPlatformConstraints as listMediaPlatformConstraints,
+  mediaLibraryStats,
+  mediaSetKindLabel,
+  packCarouselForPlatform,
+  packCarouselsForPlatforms,
+  PLATFORM_CONSTRAINTS as MEDIA_PLATFORM_CONSTRAINTS,
+  probeMediaFile,
+  resolvePublishMediaPaths,
+  saveUploadedImage,
+  validateMediaForPlatform,
+  validateMediaForPlatforms,
+} from "./media.js";
+export type {
+  CarouselPack,
+  ConstraintVerdict,
+  MediaAsset,
+  MediaConstraintCheck,
+  MediaKind as LibraryMediaKind,
+  MediaSet,
+  MediaSetKind,
+  PlatformMediaConstraints,
+  ProbeResult,
+} from "./media.js";
+export {
   evaluatePlatformConstraints,
   listPlatformConstraints,
   platformConstraints,
