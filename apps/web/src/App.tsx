@@ -1,11 +1,149 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ComposePage } from "./ComposePage";
 import { HomePage } from "./HomePage";
 
-type View = "home" | "compose";
+type View = "compose" | "home" | "jobs" | "setup";
+
+type Account = {
+  id: string;
+  platform: string;
+  accountId: string;
+  displayName: string;
+  scopes: string | null;
+  status: string;
+};
+
+type JobRow = {
+  id: string;
+  status: string;
+  attemptCount: number;
+  lastError: string | null;
+  externalPostId: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  caption: string;
+  mediaFileName: string | null;
+  accountDisplayName: string;
+  platform: string;
+};
+
+type SetupResponse = {
+  localOnly: boolean;
+  secretsBackend: string;
+  dbPath: string;
+  linkedin: {
+    clientIdConfigured: boolean;
+    clientSecretConfigured: boolean;
+    credentialsReady: boolean;
+    redirectUri: string;
+    mockMode: boolean;
+    envVars: string[];
+    products: string[];
+    scopes: string[];
+  };
+  platforms: Array<{
+    platform: string;
+    displayName: string;
+    capabilities: Record<string, boolean>;
+  }>;
+};
+
+function readOAuthFlash(): { kind: "success" | "error"; message: string } | null {
+  const params = new URLSearchParams(window.location.search);
+  const oauth = params.get("oauth");
+  if (!oauth) {
+    return null;
+  }
+  const platform = params.get("platform") ?? "linkedin";
+  const message =
+    params.get("message") ??
+    (oauth === "success" ? `Connected ${platform}.` : "OAuth failed.");
+  window.history.replaceState({}, "", window.location.pathname);
+  return { kind: oauth === "success" ? "success" : "error", message };
+}
 
 export function App() {
   const [view, setView] = useState<View>("compose");
+  const [jobs, setJobs] = useState<JobRow[]>([]);
+  const [setup, setSetup] = useState<SetupResponse | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [flash, setFlash] = useState<{ kind: "success" | "error"; message: string } | null>(
+    null,
+  );
+  const [busy, setBusy] = useState(false);
+
+  const linkedInAccounts = accounts.filter((a) => a.platform === "linkedin");
+
+  const refreshSideData = useCallback(async () => {
+    try {
+      const [accountsRes, jobsRes, setupRes] = await Promise.all([
+        fetch("/api/accounts"),
+        fetch("/api/jobs"),
+        fetch("/api/setup"),
+      ]);
+      const accountsJson = (await accountsRes.json()) as { accounts: Account[] };
+      const jobsJson = (await jobsRes.json()) as { jobs: JobRow[] };
+      const setupJson = (await setupRes.json()) as SetupResponse;
+      setAccounts(accountsJson.accounts);
+      setJobs(jobsJson.jobs);
+      setSetup(setupJson);
+    } catch {
+      // Jobs/Setup tabs show empty/error states; compose/status have their own loaders.
+    }
+  }, []);
+
+  useEffect(() => {
+    const oauthFlash = readOAuthFlash();
+    if (oauthFlash) {
+      setFlash(oauthFlash);
+      setView(oauthFlash.kind === "success" ? "compose" : "setup");
+    }
+    void refreshSideData();
+  }, [refreshSideData]);
+
+  async function connectLinkedIn() {
+    setBusy(true);
+    setFlash(null);
+    try {
+      const res = await fetch("/api/oauth/linkedin/start");
+      const body = (await res.json()) as {
+        ok?: boolean;
+        authorizeUrl?: string;
+        authorizationUrl?: string;
+        message?: string;
+      };
+      const url = body.authorizeUrl ?? body.authorizationUrl;
+      if (!res.ok || !url) {
+        throw new Error(body.message ?? `OAuth start failed (${res.status})`);
+      }
+      window.location.href = url;
+    } catch (err) {
+      setFlash({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Could not start LinkedIn OAuth",
+      });
+      setBusy(false);
+    }
+  }
+
+  async function disconnectAccount(id: string) {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/accounts/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        throw new Error(`Disconnect failed (${res.status})`);
+      }
+      setFlash({ kind: "success", message: "Disconnected account." });
+      await refreshSideData();
+    } catch (err) {
+      setFlash({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Disconnect failed",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="shell">
@@ -13,27 +151,203 @@ export function App() {
         <p className="eyebrow">Local publisher</p>
         <h1>Hootsuite-ish</h1>
         <p className="lede">
-          Compose once, publish or schedule to your connected accounts — all on this machine.
+          Compose once, publish or schedule to your connected accounts — LinkedIn live now; tokens
+          stay on this machine.
         </p>
         <nav className="nav" aria-label="Primary">
-          <button
-            type="button"
-            className={view === "compose" ? "nav-link active" : "nav-link"}
-            onClick={() => setView("compose")}
-          >
-            Compose
-          </button>
-          <button
-            type="button"
-            className={view === "home" ? "nav-link active" : "nav-link"}
-            onClick={() => setView("home")}
-          >
-            Status
-          </button>
+          {(
+            [
+              ["compose", "Compose"],
+              ["home", "Status"],
+              ["jobs", "Jobs"],
+              ["setup", "Setup"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={view === id ? "nav-link active" : "nav-link"}
+              onClick={() => setView(id)}
+            >
+              {label}
+            </button>
+          ))}
         </nav>
       </header>
 
-      {view === "compose" ? <ComposePage /> : <HomePage />}
+      {flash && (
+        <p className={flash.kind === "error" ? "flash error" : "flash success"} role="status">
+          {flash.message}
+        </p>
+      )}
+
+      {view === "compose" && <ComposePage />}
+      {view === "home" && <HomePage linkedInAccounts={linkedInAccounts} />}
+
+      {view === "jobs" && (
+        <section className="panel">
+          <h2>Job history</h2>
+          <button type="button" className="linkish" onClick={() => void refreshSideData()}>
+            Refresh
+          </button>
+          {jobs.length === 0 ? (
+            <p className="note">No publish jobs yet.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="jobs">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Account</th>
+                    <th>Status</th>
+                    <th>Caption</th>
+                    <th>Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobs.map((job) => (
+                    <tr key={job.id}>
+                      <td>{new Date(job.createdAt).toLocaleString()}</td>
+                      <td>
+                        {job.platform} · {job.accountDisplayName}
+                      </td>
+                      <td>
+                        <span className={`status status-${job.status}`}>{job.status}</span>
+                      </td>
+                      <td>
+                        {(job.caption || "(no caption)").slice(0, 80)}
+                        {job.mediaFileName ? ` · ${job.mediaFileName}` : ""}
+                      </td>
+                      <td>
+                        {job.externalPostId ? (
+                          <code>{job.externalPostId}</code>
+                        ) : (
+                          job.lastError ?? "—"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {view === "setup" && (
+        <section className="panel">
+          <h2>Setup · LinkedIn developer app</h2>
+          <p className="note">
+            Fully local: create a LinkedIn app, put credentials in a gitignored <code>.env</code>{" "}
+            at the repo root, restart the API. Never commit client secrets.
+          </p>
+
+          <div className="account-row">
+            {linkedInAccounts.length === 0 ? (
+              <p className="note">No LinkedIn profile connected yet.</p>
+            ) : (
+              <ul className="account-list">
+                {linkedInAccounts.map((account) => (
+                  <li key={account.id}>
+                    <span>
+                      <strong>{account.displayName}</strong>
+                      <small className="muted"> {account.accountId}</small>
+                    </span>
+                    <button
+                      type="button"
+                      className="linkish"
+                      disabled={busy}
+                      onClick={() => void disconnectAccount(account.id)}
+                    >
+                      Disconnect
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => void connectLinkedIn()}
+            >
+              {linkedInAccounts.length ? "Reconnect LinkedIn" : "Connect LinkedIn"}
+            </button>
+          </div>
+
+          {setup && (
+            <>
+              <ul className="meta">
+                <li>
+                  <span>Client ID</span>
+                  <strong>{setup.linkedin.clientIdConfigured ? "configured" : "missing"}</strong>
+                </li>
+                <li>
+                  <span>Client secret</span>
+                  <strong>
+                    {setup.linkedin.clientSecretConfigured ? "configured" : "missing"}
+                  </strong>
+                </li>
+                <li>
+                  <span>Ready</span>
+                  <strong>{setup.linkedin.credentialsReady ? "yes" : "no"}</strong>
+                </li>
+                <li>
+                  <span>Mock mode</span>
+                  <strong>{setup.linkedin.mockMode ? "on" : "off"}</strong>
+                </li>
+                <li>
+                  <span>Redirect URI</span>
+                  <code>{setup.linkedin.redirectUri}</code>
+                </li>
+                <li>
+                  <span>Secrets</span>
+                  <strong>{setup.secretsBackend}</strong>
+                </li>
+              </ul>
+
+              <ol className="steps">
+                <li>
+                  Open{" "}
+                  <a
+                    href="https://www.linkedin.com/developers/apps"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    LinkedIn Developers
+                  </a>{" "}
+                  and create an app.
+                </li>
+                <li>Add products: {setup.linkedin.products.join("; ")}.</li>
+                <li>
+                  Under Auth, add redirect URL exactly:
+                  <br />
+                  <code>{setup.linkedin.redirectUri}</code>
+                </li>
+                <li>
+                  Copy Client ID + Client Secret into <code>.env</code>:
+                  <pre className="codeblock">{`LINKEDIN_CLIENT_ID=...
+LINKEDIN_CLIENT_SECRET=...
+# optional override:
+# LINKEDIN_REDIRECT_URI=${setup.linkedin.redirectUri}`}</pre>
+                </li>
+                <li>
+                  Restart <code>pnpm dev:api</code> (or <code>pnpm dev</code>), then connect from
+                  Compose or this Setup tab.
+                </li>
+                <li>
+                  Offline verification without real secrets: set{" "}
+                  <code>HOOTSUITE_ISH_LINKEDIN_MOCK=1</code> in <code>.env</code>.
+                </li>
+              </ol>
+              <p className="note">
+                Requested scopes: {setup.linkedin.scopes.join(", ")}. Env keys watched:{" "}
+                {setup.linkedin.envVars.join(", ")}.
+              </p>
+            </>
+          )}
+        </section>
+      )}
     </div>
   );
 }

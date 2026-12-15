@@ -6,7 +6,16 @@ type LoadState =
   | { status: "ok"; health: HealthResponse }
   | { status: "error"; message: string };
 
-export function HomePage() {
+type LinkedInAccount = {
+  id: string;
+  displayName: string;
+};
+
+type HomePageProps = {
+  linkedInAccounts?: LinkedInAccount[];
+};
+
+export function HomePage({ linkedInAccounts = [] }: HomePageProps) {
   const [state, setState] = useState<LoadState>({ status: "loading" });
 
   useEffect(() => {
@@ -59,6 +68,14 @@ export function HomePage() {
             <code>{state.health.dbPath}</code>
           </li>
           <li>
+            <span>LinkedIn</span>
+            <strong>
+              {linkedInAccounts.length
+                ? linkedInAccounts.map((a) => a.displayName).join(", ")
+                : "not connected"}
+            </strong>
+          </li>
+          <li>
             <span>Checked</span>
             <time dateTime={state.health.timestamp}>
               {new Date(state.health.timestamp).toLocaleString()}
@@ -67,8 +84,9 @@ export function HomePage() {
         </ul>
       )}
       <p className="note">
-        Use <strong>Compose</strong> to draft a post. LinkedIn OAuth + publish-now are filled in by a
-        separate worker; other day-one platforms stay stubbed until their phases.
+        Use <strong>Compose</strong> to draft and publish. LinkedIn OAuth + publish-now are live;
+        configure credentials under <strong>Setup</strong>. Other platforms stay stubbed until their
+        adapters land.
       </p>
     </section>
   );

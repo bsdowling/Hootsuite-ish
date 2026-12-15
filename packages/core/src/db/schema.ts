@@ -20,6 +20,10 @@ export const accounts = sqliteTable("accounts", {
 export const posts = sqliteTable("posts", {
   id: text("id").primaryKey(),
   caption: text("caption").notNull().default(""),
+  /** Absolute path to a single local image (M1); null for text-only. */
+  mediaPath: text("media_path"),
+  mediaMimeType: text("media_mime_type"),
+  mediaFileName: text("media_file_name"),
   status: text("status").notNull().default("draft"),
   scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
@@ -38,6 +42,8 @@ export const jobs = sqliteTable("jobs", {
   status: text("status").notNull().default("pending"),
   attemptCount: integer("attempt_count").notNull().default(0),
   lastError: text("last_error"),
+  /** Platform post id / URN when publish succeeds. */
+  externalPostId: text("external_post_id"),
   publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
