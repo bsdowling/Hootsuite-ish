@@ -9,7 +9,20 @@ import {
 import type { AppDatabase } from "./db/index.js";
 import { accounts, jobs, posts } from "./db/schema.js";
 import { newId } from "./ids.js";
-import { saveUploadedImage } from "./media.js";
+import {
+  classifyMediaSet,
+  getMediaAssetsByIds,
+  ingestMediaBytes,
+  isFfprobeAvailable,
+  listMediaLibrary,
+  listPlatformConstraints as listMediaPlatformConstraints,
+  mediaLibraryStats,
+  packCarouselForPlatform,
+  saveUploadedImage,
+  validateMediaForPlatform,
+  type MediaAsset,
+} from "./media.js";
+import type { PlatformId as MediaPlatformId } from "./platforms/types.js";
 import {
   listPlatformConstraints,
   platformConstraints,
@@ -53,6 +66,7 @@ type ParsedPublishBody = {
   accountIds: string[];
   composeShape: boolean;
   scheduledAtRaw?: string;
+  mediaIds: string[];
   media?: { absolutePath: string; mimeType: string; fileName: string };
 };
 
@@ -69,6 +83,7 @@ async function parsePublishBody(c: {
   let accountIds: string[] = [];
   let composeShape = false;
   let scheduledAtRaw: string | undefined;
+  let mediaIds: string[] = [];
   let media: ParsedPublishBody["media"];
 
   if (contentType.includes("multipart/form-data")) {
@@ -86,11 +101,21 @@ async function parsePublishBody(c: {
     if (form.scheduledAt !== undefined && form.scheduledAt !== null && form.scheduledAt !== "") {
       scheduledAtRaw = String(form.scheduledAt);
     }
+    if (typeof form.mediaIds === "string" && form.mediaIds.trim()) {
+      try {
+        const parsed = JSON.parse(form.mediaIds) as unknown;
+        if (Array.isArray(parsed)) {
+          mediaIds = parsed.map(String);
+        }
+      } catch {
+        mediaIds = form.mediaIds.split(",").map((id: string) => id.trim()).filter(Boolean);
+      }
+    }
     const file = form.image;
     if (file && typeof file === "object" && "arrayBuffer" in file) {
       const upload = file as File;
       const bytes = Buffer.from(await upload.arrayBuffer());
-      media = saveUploadedImage({
+      media = await saveUploadedImage({
         bytes,
         mimeType: upload.type || "application/octet-stream",
         fileName: upload.name || "image.jpg",
@@ -109,18 +134,21 @@ async function parsePublishBody(c: {
           fileName: body.media.fileName,
         };
       }
-      const maybeSchedule = body as { scheduledAt?: string };
-      scheduledAtRaw = maybeSchedule.scheduledAt;
+      const maybeMore = body as { scheduledAt?: string; mediaIds?: string[] };
+      scheduledAtRaw = maybeMore.scheduledAt;
+      mediaIds = maybeMore.mediaIds ?? [];
     } else {
       const legacy = body as {
         caption?: string;
         accountId?: string;
         accountIds?: string[];
         scheduledAt?: string;
+        mediaIds?: string[];
       };
       caption = legacy.caption ?? "";
       accountId = legacy.accountId ?? "";
       scheduledAtRaw = legacy.scheduledAt;
+      mediaIds = legacy.mediaIds ?? [];
       if (Array.isArray(legacy.accountIds) && legacy.accountIds.length > 0) {
         accountIds = legacy.accountIds.filter((id) => typeof id === "string");
         composeShape = true;
@@ -135,7 +163,20 @@ async function parsePublishBody(c: {
     accountId = accountIds[0]!;
   }
 
-  return { caption, accountId, accountIds, composeShape, scheduledAtRaw, media };
+  if (!media && mediaIds.length > 0) {
+    const assets = getMediaAssetsByIds(mediaIds);
+    if (assets.length !== mediaIds.length) {
+      throw new Error("One or more mediaIds were not found in the local library.");
+    }
+    const primary = assets[0]!;
+    media = {
+      absolutePath: primary.storedPath,
+      mimeType: primary.mimeType,
+      fileName: primary.originalName,
+    };
+  }
+
+  return { caption, accountId, accountIds, composeShape, scheduledAtRaw, mediaIds, media };
 }
 
 function parseScheduledAtUtc(raw: string): Date {
@@ -266,6 +307,106 @@ export function createApp(deps: {
     await c.get("secrets").delete(row.tokenRef);
     await db.delete(accounts).where(eq(accounts.id, id));
     return c.json({ ok: true });
+  });
+
+  app.get("/api/media/constraints", (c) => {
+    return c.json({
+      platforms: listMediaPlatformConstraints(),
+    });
+  });
+
+  app.get("/api/media", async (c) => {
+    const assets = listMediaLibrary();
+    const stats = mediaLibraryStats();
+    const ffprobe = await isFfprobeAvailable();
+    return c.json({
+      assets,
+      stats,
+      ffprobeAvailable: ffprobe,
+    });
+  });
+
+  app.post("/api/media", async (c) => {
+    try {
+      const form = await c.req.parseBody({ all: true });
+      const files: File[] = [];
+      const raw = form.file ?? form.files ?? form.media;
+      if (Array.isArray(raw)) {
+        for (const item of raw) {
+          if (item && typeof item === "object" && "arrayBuffer" in item) {
+            files.push(item as File);
+          }
+        }
+      } else if (raw && typeof raw === "object" && "arrayBuffer" in raw) {
+        files.push(raw as File);
+      }
+
+      if (files.length === 0) {
+        return c.json(
+          { error: "bad_request", message: "Attach one or more files as file/files/media." },
+          400,
+        );
+      }
+
+      const assets: MediaAsset[] = [];
+      for (const file of files) {
+        const bytes = Buffer.from(await file.arrayBuffer());
+        const asset = await ingestMediaBytes({
+          bytes,
+          mimeType: file.type || "application/octet-stream",
+          fileName: file.name || "upload.bin",
+        });
+        assets.push(asset);
+      }
+
+      return c.json({
+        ok: true,
+        assets,
+        mediaSet: classifyMediaSet(assets),
+        ffprobeAvailable: await isFfprobeAvailable(),
+      });
+    } catch (err) {
+      return c.json(
+        {
+          error: "ingest_failed",
+          message: err instanceof Error ? err.message : "Media ingest failed",
+        },
+        400,
+      );
+    }
+  });
+
+  app.post("/api/media/validate", async (c) => {
+    try {
+      const body = await c.req.json<{
+        mediaIds?: string[];
+        platforms?: string[];
+      }>();
+      const mediaIds = body.mediaIds ?? [];
+      const platforms = (body.platforms ?? ["linkedin"]) as MediaPlatformId[];
+      const assets = getMediaAssetsByIds(mediaIds);
+      if (mediaIds.length > 0 && assets.length !== mediaIds.length) {
+        return c.json(
+          {
+            error: "not_found",
+            message: "One or more mediaIds were not found in the local library.",
+          },
+          404,
+        );
+      }
+      const mediaSet = classifyMediaSet(assets);
+      const checks = platforms.map((platform) => validateMediaForPlatform(mediaSet, platform));
+      const packs = platforms.map((platform) => packCarouselForPlatform(assets, platform));
+      return c.json({ mediaSet, checks, packs });
+    } catch (err) {
+      return c.json(
+        {
+          error: "bad_request",
+          message: err instanceof Error ? err.message : "Invalid validate body",
+        },
+        400,
+      );
+    }
   });
 
   app.get("/api/jobs", async (c) => {

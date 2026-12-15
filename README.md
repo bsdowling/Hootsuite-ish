@@ -114,6 +114,7 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 | `pnpm typecheck` | TypeScript across workspaces |
 | `pnpm --filter @hootsuite-ish/core verify:linkedin-mock` | Offline LinkedIn OAuth + publish smoke test |
 | `pnpm verify:scheduler-mock` | Offline schedule queue + worker smoke test |
+| `pnpm verify:media-pipeline` | Media library ingest + probe + constraint checks |
 
 ## API surface
 
@@ -127,6 +128,9 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 | `GET /api/jobs` | Live — publish job history |
 | `GET /api/oauth/:platform/start` | LinkedIn live; others 501 |
 | `GET /oauth/:platform/callback` | LinkedIn OAuth callback |
+| `GET/POST /api/media` | Local media library list + ingest |
+| `POST /api/media/validate` | Per-platform media constraint checks |
+| `GET /api/media/constraints` | Media constraint catalog |
 | `POST /api/publish` | LinkedIn live (JSON `accountIds` or form `accountId` + optional image) |
 | `POST /api/schedule` | Queue a pending job for the in-app worker |
 | `POST /api/scheduler/tick` | Force one worker tick (ops/tests) |
@@ -134,4 +138,4 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 ## Still follow-up plan todos
 
 - Meta / X / YouTube / TikTok adapters
-- Media pipeline / ffmpeg beyond single-image upload
+- Real ffmpeg resize/transcode (probe + constraint hooks are live)

@@ -1,7 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { extname, join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { defaultDataDir } from "./paths.js";
+import { ingestMediaBytes } from "./media/library.js";
 
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
@@ -20,30 +17,31 @@ export function assertAllowedImageMime(mimeType: string): void {
   }
 }
 
-export function saveUploadedImage(input: {
+/**
+ * Legacy single-image save used by LinkedIn publish-now.
+ * Delegates to the media library (hash + originals + probe).
+ */
+export async function saveUploadedImage(input: {
   bytes: Buffer;
   mimeType: string;
   fileName: string;
   dataDir?: string;
-}): { absolutePath: string; mimeType: string; fileName: string } {
+}): Promise<{
+  absolutePath: string;
+  mimeType: string;
+  fileName: string;
+  assetId: string;
+  hash: string;
+}> {
   assertAllowedImageMime(input.mimeType);
-  const mediaDir = join(input.dataDir ?? defaultDataDir(), "media");
-  mkdirSync(mediaDir, { recursive: true });
-  const ext =
-    extname(input.fileName) ||
-    (input.mimeType.includes("png")
-      ? ".png"
-      : input.mimeType.includes("webp")
-        ? ".webp"
-        : input.mimeType.includes("gif")
-          ? ".gif"
-          : ".jpg");
-  const safeName = `${Date.now()}-${randomUUID()}${ext}`;
-  const absolutePath = join(mediaDir, safeName);
-  writeFileSync(absolutePath, input.bytes);
+  const asset = await ingestMediaBytes(input);
   return {
-    absolutePath,
-    mimeType: input.mimeType,
-    fileName: input.fileName || safeName,
+    absolutePath: asset.storedPath,
+    mimeType: asset.mimeType,
+    fileName: asset.originalName || input.fileName,
+    assetId: asset.id,
+    hash: asset.hash,
   };
 }
+
+export * from "./media/index.js";
