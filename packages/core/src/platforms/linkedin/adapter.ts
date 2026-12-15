@@ -4,6 +4,7 @@ import { createOAuthState, consumeOAuthState } from "../oauth-state.js";
 import type {
   ConnectedProfile,
   OAuthCallbackInput,
+  OAuthFinishResult,
   OAuthStartResult,
   PlatformAdapter,
   PublishInput,
@@ -92,14 +93,15 @@ export class LinkedInAdapter implements PlatformAdapter {
     };
   }
 
-  async finishOAuth(input: OAuthCallbackInput): Promise<ConnectedProfile> {
-    if (!consumeOAuthState(input.state, "linkedin")) {
+  async finishOAuth(input: OAuthCallbackInput): Promise<OAuthFinishResult> {
+    const consumed = consumeOAuthState(input.state, "linkedin");
+    if (!consumed.ok) {
       throw new Error("Invalid or expired OAuth state. Start Connect LinkedIn again.");
     }
 
     const config = this.getConfig();
     if (config.mock) {
-      return mockFinishOAuth(input);
+      return { kind: "connected", profile: mockFinishOAuth(input) };
     }
 
     requireCredentials(config);
@@ -117,19 +119,22 @@ export class LinkedInAdapter implements PlatformAdapter {
         : undefined;
 
     return {
-      platform: "linkedin",
-      accountId: profile.sub,
-      displayName,
-      scopes: (token.scope ?? LINKEDIN_SCOPES.join(" ")).split(/[,\s]+/).filter(Boolean),
-      token: {
-        accessToken: token.access_token,
-        refreshToken: token.refresh_token,
-        expiresAt,
-        raw: {
-          idToken: token.id_token,
-          scope: token.scope,
-          picture: profile.picture,
-          email: profile.email,
+      kind: "connected",
+      profile: {
+        platform: "linkedin",
+        accountId: profile.sub,
+        displayName,
+        scopes: (token.scope ?? LINKEDIN_SCOPES.join(" ")).split(/[,\s]+/).filter(Boolean),
+        token: {
+          accessToken: token.access_token,
+          refreshToken: token.refresh_token,
+          expiresAt,
+          raw: {
+            idToken: token.id_token,
+            scope: token.scope,
+            picture: profile.picture,
+            email: profile.email,
+          },
         },
       },
     };

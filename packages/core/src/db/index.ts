@@ -93,6 +93,12 @@ function migrate(sqlite: Database.Database): void {
   if (!columnExists(sqlite, "jobs", "next_attempt_at")) {
     sqlite.exec(`ALTER TABLE jobs ADD COLUMN next_attempt_at INTEGER`);
   }
+  if (!columnExists(sqlite, "posts", "title")) {
+    sqlite.exec(`ALTER TABLE posts ADD COLUMN title TEXT`);
+  }
+  if (!columnExists(sqlite, "posts", "media_items_json")) {
+    sqlite.exec(`ALTER TABLE posts ADD COLUMN media_items_json TEXT`);
+  }
 
 }
 

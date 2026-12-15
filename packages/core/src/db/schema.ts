@@ -20,10 +20,14 @@ export const accounts = sqliteTable("accounts", {
 export const posts = sqliteTable("posts", {
   id: text("id").primaryKey(),
   caption: text("caption").notNull().default(""),
-  /** Absolute path to a single local image (M1); null for text-only. */
+  /** Optional title (YouTube); caption remains the description / post body. */
+  title: text("title"),
+  /** Absolute path to primary local media; null for text-only. */
   mediaPath: text("media_path"),
   mediaMimeType: text("media_mime_type"),
   mediaFileName: text("media_file_name"),
+  /** JSON array of { filePath, mimeType, fileName } for multi-image / video. */
+  mediaItemsJson: text("media_items_json"),
   status: text("status").notNull().default("draft"),
   scheduledAt: integer("scheduled_at", { mode: "timestamp_ms" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),

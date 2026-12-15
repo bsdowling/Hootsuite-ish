@@ -198,6 +198,26 @@ export function ComposePage() {
     }
   }
 
+  async function onConnectPlatform(platform: "x" | "youtube", label: string) {
+    setAction({ status: "working", label: `Starting ${label} OAuth…` });
+    try {
+      const result = await startOAuth(platform);
+      if (result.ok) {
+        window.location.href = result.authorizeUrl;
+        return;
+      }
+      setAction({
+        status: "error",
+        message: result.message,
+      });
+    } catch (err) {
+      setAction({
+        status: "error",
+        message: err instanceof Error ? err.message : "Connect failed",
+      });
+    }
+  }
+
   async function onPublish() {
     if (selectedAccountIds.size === 0) {
       setAction({
@@ -303,7 +323,11 @@ export function ComposePage() {
 
   const linkedInAccounts = accounts.filter((row) => row.platform === "linkedin");
   const tikTokAccounts = accounts.filter((row) => row.platform === "tiktok");
-  const otherAccounts = accounts.filter((row) => row.platform !== "linkedin" && row.platform !== "tiktok");
+  const xAccounts = accounts.filter((row) => row.platform === "x");
+  const youTubeAccounts = accounts.filter((row) => row.platform === "youtube");
+  const otherAccounts = accounts.filter(
+    (row) => !["linkedin", "tiktok", "x", "youtube"].includes(row.platform),
+  );
 
   return (
     <div className="compose">
@@ -425,6 +449,82 @@ export function ComposePage() {
           ) : (
             <ul className="account-list">
               {tikTokAccounts.map((account) => (
+                <li key={account.id}>
+                  <label className="account-option">
+                    <input
+                      type="checkbox"
+                      checked={selectedAccountIds.has(account.id)}
+                      onChange={() => toggleAccount(account.id)}
+                    />
+                    <span>
+                      <strong>{account.displayName}</strong>
+                      <span className="muted"> · {account.accountId}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="destination-block">
+          <h3>X</h3>
+          {xAccounts.length === 0 ? (
+            <div className="empty-dest">
+              <p>No X account connected yet.</p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void onConnectPlatform("x", "X")}
+                disabled={action.status === "working"}
+              >
+                Connect X
+              </button>
+              <p className="field-hint">
+                Paid API tier required for live posting. Use <code>HOOTSUITE_ISH_X_MOCK=1</code> offline.
+              </p>
+            </div>
+          ) : (
+            <ul className="account-list">
+              {xAccounts.map((account) => (
+                <li key={account.id}>
+                  <label className="account-option">
+                    <input
+                      type="checkbox"
+                      checked={selectedAccountIds.has(account.id)}
+                      onChange={() => toggleAccount(account.id)}
+                    />
+                    <span>
+                      <strong>{account.displayName}</strong>
+                      <span className="muted"> · {account.accountId}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="destination-block">
+          <h3>YouTube</h3>
+          {youTubeAccounts.length === 0 ? (
+            <div className="empty-dest">
+              <p>No YouTube channel connected yet.</p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void onConnectPlatform("youtube", "YouTube")}
+                disabled={action.status === "working"}
+              >
+                Connect YouTube
+              </button>
+              <p className="field-hint">
+                Video upload with channel picker. Use <code>HOOTSUITE_ISH_YOUTUBE_MOCK=1</code> offline.
+              </p>
+            </div>
+          ) : (
+            <ul className="account-list">
+              {youTubeAccounts.map((account) => (
                 <li key={account.id}>
                   <label className="account-option">
                     <input

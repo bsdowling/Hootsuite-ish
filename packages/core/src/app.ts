@@ -4,8 +4,12 @@ import { cors } from "hono/cors";
 import {
   getLinkedInConfig,
   getTikTokConfig,
+  getXConfig,
+  getYouTubeConfig,
   linkedInCredentialsConfigured,
   tikTokCredentialsConfigured,
+  xCredentialsConfigured,
+  youTubeCredentialsConfigured,
   webAppOrigin,
 } from "./config.js";
 import type { AppDatabase } from "./db/index.js";
@@ -32,6 +36,8 @@ import {
   type PlatformId as ConstraintPlatformId,
 } from "./platformConstraints.js";
 import { getPlatformAdapter, listRegisteredAdapters } from "./platforms/registry.js";
+import type { ConnectedProfile } from "./platforms/types.js";
+import { getYouTubePendingSession } from "./platforms/youtube/pending.js";
 import {
   isPublishRequest,
   type OAuthStartResponse,
@@ -352,6 +358,40 @@ export function createApp(deps: {
           "Login Kit redirect URIs typically require https — use a tunnel for live OAuth or mock mode offline.",
         ],
       },
+      x: {
+        clientIdConfigured: Boolean(getXConfig().clientId),
+        clientSecretConfigured: Boolean(getXConfig().clientSecret),
+        credentialsReady: xCredentialsConfigured(),
+        redirectUri: getXConfig().redirectUri,
+        mockMode: getXConfig().mock,
+        paidApiTierRequired: true,
+        envVars: [
+          "X_CLIENT_ID",
+          "X_CLIENT_SECRET (optional for public PKCE)",
+          "X_REDIRECT_URI (optional)",
+          "HOOTSUITE_ISH_X_MOCK (optional)",
+        ],
+        notes: [
+          "Paid X API tier required for reliable tweet write. Free tier is not enough.",
+        ],
+      },
+      youtube: {
+        clientIdConfigured: Boolean(getYouTubeConfig().clientId),
+        clientSecretConfigured: Boolean(getYouTubeConfig().clientSecret),
+        credentialsReady: youTubeCredentialsConfigured(),
+        redirectUri: getYouTubeConfig().redirectUri,
+        mockMode: getYouTubeConfig().mock,
+        envVars: [
+          "YOUTUBE_CLIENT_ID (or GOOGLE_CLIENT_ID)",
+          "YOUTUBE_CLIENT_SECRET (or GOOGLE_CLIENT_SECRET)",
+          "YOUTUBE_REDIRECT_URI (optional)",
+          "HOOTSUITE_ISH_YOUTUBE_MOCK (optional)",
+        ],
+        notes: [
+          "After Google login, pick a YouTube channel.",
+          "Publish is video upload with title + description.",
+        ],
+      },
     });
   });
 
@@ -561,12 +601,38 @@ export function createApp(deps: {
       return c.json(body, 400);
     }
 
+    if (platform === "x" && !xCredentialsConfigured()) {
+      const body: OAuthStartResponse = {
+        ok: false,
+        error: "misconfigured",
+        platform: "x",
+        message:
+          "Configure X_CLIENT_ID in .env (paid API tier required for live posting), or set HOOTSUITE_ISH_X_MOCK=1. See Setup.",
+      };
+      return c.json(body, 400);
+    }
+
+    if (platform === "youtube" && !youTubeCredentialsConfigured()) {
+      const body: OAuthStartResponse = {
+        ok: false,
+        error: "misconfigured",
+        platform: "youtube",
+        message:
+          "Configure YOUTUBE_CLIENT_ID and YOUTUBE_CLIENT_SECRET in .env, or set HOOTSUITE_ISH_YOUTUBE_MOCK=1. See Setup.",
+      };
+      return c.json(body, 400);
+    }
+
     try {
       const redirectUri =
         platform === "linkedin"
           ? getLinkedInConfig().redirectUri
           : platform === "tiktok"
             ? getTikTokConfig().redirectUri
+            : platform === "x"
+              ? getXConfig().redirectUri
+              : platform === "youtube"
+                ? getYouTubeConfig().redirectUri
           : `${new URL(c.req.url).origin}/oauth/${platform}/callback`;
       const started = await adapter.startOAuth({ redirectUri });
       if (!isConstraintPlatformId(platform)) {
@@ -625,46 +691,35 @@ export function createApp(deps: {
     }
 
     try {
-      const profile = await adapter.finishOAuth({ code, state });
-      const db = c.get("db");
-      const secrets = c.get("secrets");
-      const now = new Date();
-      const tokenRef = newId("tok");
-      await secrets.set(tokenRef, profile.token);
-
-      const existing = await db
-        .select()
-        .from(accounts)
-        .where(eq(accounts.platform, profile.platform));
-      const match = existing.find((row) => row.accountId === profile.accountId);
-
-      if (match) {
-        await secrets.delete(match.tokenRef);
-        await db
-          .update(accounts)
-          .set({
-            displayName: profile.displayName,
-            tokenRef,
-            scopes: profile.scopes.join(" "),
-            status: "active",
-            updatedAt: now,
-          })
-          .where(eq(accounts.id, match.id));
-      } else {
-        await db.insert(accounts).values({
-          id: newId("acct"),
-          platform: profile.platform,
-          accountId: profile.accountId,
-          displayName: profile.displayName,
-          tokenRef,
-          scopes: profile.scopes.join(" "),
-          status: "active",
-          createdAt: now,
-          updatedAt: now,
-        });
+      const finished = await adapter.finishOAuth({ code, state });
+      if (finished.kind === "choose_destination") {
+        const returnUrl = `${webOrigin}/?oauth=choose_destination&platform=${encodeURIComponent(finished.platform)}&session=${encodeURIComponent(finished.sessionId)}`;
+        const hint = htmlEscape(finished.hint ?? "Pick a destination to finish connecting.");
+        return c.html(`<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="refresh" content="1;url=${htmlEscape(returnUrl)}" />
+    <title>Choose ${htmlEscape(finished.platform)} destination</title>
+    <style>
+      body { font-family: system-ui, sans-serif; padding: 2rem; background: #f7f3ea; color: #1c1a16; }
+      a { color: #0f6a5c; }
+    </style>
+  </head>
+  <body>
+    <p>${hint}</p>
+    <p><a href="${htmlEscape(returnUrl)}">Continue in Hootsuite-ish</a></p>
+  </body>
+</html>`);
       }
 
-      // Small HTML bridge so browser users see a clear success before returning.
+      const profile = finished.profile;
+      await upsertConnectedAccount({
+        db: c.get("db"),
+        secrets: c.get("secrets"),
+        profile,
+      });
+
       const safeName = htmlEscape(profile.displayName);
       const returnUrl = `${webOrigin}/?oauth=success&platform=${encodeURIComponent(platform)}`;
       return c.html(`<!doctype html>
@@ -685,6 +740,106 @@ export function createApp(deps: {
 </html>`);
     } catch (err) {
       return fail(err instanceof Error ? err.message : "OAuth callback failed");
+    }
+  });
+
+  async function upsertConnectedAccount(input: {
+    db: AppDatabase;
+    secrets: import("./secrets/index.js").SecretsBackend;
+    profile: ConnectedProfile;
+  }): Promise<void> {
+    const { db, secrets, profile } = input;
+    const now = new Date();
+    const tokenRef = newId("tok");
+    await secrets.set(tokenRef, profile.token);
+
+    const existing = await db
+      .select()
+      .from(accounts)
+      .where(eq(accounts.platform, profile.platform));
+    const match = existing.find((row) => row.accountId === profile.accountId);
+
+    if (match) {
+      await secrets.delete(match.tokenRef);
+      await db
+        .update(accounts)
+        .set({
+          displayName: profile.displayName,
+          tokenRef,
+          scopes: profile.scopes.join(" "),
+          status: "active",
+          updatedAt: now,
+        })
+        .where(eq(accounts.id, match.id));
+    } else {
+      await db.insert(accounts).values({
+        id: newId("acct"),
+        platform: profile.platform,
+        accountId: profile.accountId,
+        displayName: profile.displayName,
+        tokenRef,
+        scopes: profile.scopes.join(" "),
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  }
+
+  app.get("/api/oauth/youtube/pending/:sessionId", (c) => {
+    const session = getYouTubePendingSession(c.req.param("sessionId"));
+    if (!session) {
+      return c.json({ error: "not_found", message: "Channel session expired." }, 404);
+    }
+    return c.json({
+      sessionId: session.id,
+      platform: "youtube",
+      hint: session.googleAccountHint ?? null,
+      destinations: session.destinations,
+    });
+  });
+
+  app.post("/api/oauth/youtube/select", async (c) => {
+    const adapter = getPlatformAdapter("youtube");
+    if (!adapter?.selectDestination) {
+      return c.json({ error: "not_implemented" }, 501);
+    }
+    let body: { sessionId?: string; destinationId?: string };
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "bad_request", message: "Expected JSON body" }, 400);
+    }
+    if (!body.sessionId || !body.destinationId) {
+      return c.json(
+        { error: "bad_request", message: "sessionId and destinationId are required" },
+        400,
+      );
+    }
+    try {
+      const profile = await adapter.selectDestination({
+        sessionId: body.sessionId,
+        destinationId: body.destinationId,
+      });
+      await upsertConnectedAccount({
+        db: c.get("db"),
+        secrets: c.get("secrets"),
+        profile,
+      });
+      return c.json({
+        ok: true,
+        platform: profile.platform,
+        accountId: profile.accountId,
+        displayName: profile.displayName,
+      });
+    } catch (err) {
+      return c.json(
+        {
+          error: "select_failed",
+          message: err instanceof Error ? err.message : "Channel select failed",
+        },
+        400,
+      );
     }
   });
 

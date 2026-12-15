@@ -4,6 +4,8 @@ import type { PlatformId } from "./types.js";
 type PendingOAuth = {
   platform: PlatformId;
   createdAt: number;
+  /** PKCE code_verifier when the platform requires it (X). */
+  codeVerifier?: string;
 };
 
 const TTL_MS = 15 * 60 * 1000;
@@ -18,22 +20,32 @@ function prune(): void {
   }
 }
 
-export function createOAuthState(platform: PlatformId): string {
+export function createOAuthState(
+  platform: PlatformId,
+  extras?: { codeVerifier?: string },
+): string {
   prune();
   const state = randomBytes(24).toString("hex");
-  pending.set(state, { platform, createdAt: Date.now() });
+  pending.set(state, {
+    platform,
+    createdAt: Date.now(),
+    codeVerifier: extras?.codeVerifier,
+  });
   return state;
 }
 
 export function consumeOAuthState(
   state: string,
   expectedPlatform: PlatformId,
-): boolean {
+): { ok: true; codeVerifier?: string } | { ok: false } {
   prune();
   const entry = pending.get(state);
   if (!entry) {
-    return false;
+    return { ok: false };
   }
   pending.delete(state);
-  return entry.platform === expectedPlatform;
+  if (entry.platform !== expectedPlatform) {
+    return { ok: false };
+  }
+  return { ok: true, codeVerifier: entry.codeVerifier };
 }
