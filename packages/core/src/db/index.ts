@@ -22,7 +22,7 @@ function columnExists(
   table: string,
   column: string,
 ): boolean {
-  const rows = sqlite.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+  const rows = sqlite.pragma(`table_info(${table})`) as Array<{
     name: string;
   }>;
   return rows.some((row) => row.name === column);

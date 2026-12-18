@@ -11,6 +11,7 @@ export {
   linkedInCredentialsConfigured,
   linkedInRedirectUri,
   loadLocalEnvFile,
+  loadedLocalEnvPath,
   tikTokCredentialsConfigured,
   tikTokRedirectUri,
   xCredentialsConfigured,

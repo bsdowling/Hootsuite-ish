@@ -26,8 +26,20 @@ export type HealthResponse = {
   timestamp: string;
 };
 
-async function readJson<T>(res: Response): Promise<T> {
-  return (await res.json()) as T;
+export async function readApiJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (!text.trim()) {
+    throw new Error(
+      res.ok
+        ? "Local API returned an empty response."
+        : `Local API is unreachable (${res.status}). Start it with pnpm dev:api or pnpm dev.`,
+    );
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Local API returned non-JSON (${res.status}).`);
+  }
 }
 
 export async function fetchHealth(): Promise<HealthResponse> {
@@ -35,15 +47,17 @@ export async function fetchHealth(): Promise<HealthResponse> {
   if (!res.ok) {
     throw new Error(`Health check failed (${res.status})`);
   }
-  return readJson<HealthResponse>(res);
+  return readApiJson<HealthResponse>(res);
 }
 
 export async function fetchPlatforms(): Promise<PlatformConstraint[]> {
   const res = await fetch("/api/platforms");
   if (!res.ok) {
-    throw new Error(`Failed to load platforms (${res.status})`);
+    throw new Error(
+      `Failed to load platforms (${res.status}). Is the local API running on port 8787?`,
+    );
   }
-  const data = await readJson<{ platforms: PlatformConstraint[] }>(res);
+  const data = await readApiJson<{ platforms: PlatformConstraint[] }>(res);
   return data.platforms;
 }
 
@@ -52,13 +66,13 @@ export async function fetchAccounts(): Promise<AccountRow[]> {
   if (!res.ok) {
     throw new Error(`Failed to load accounts (${res.status})`);
   }
-  const data = await readJson<{ accounts: AccountRow[] }>(res);
+  const data = await readApiJson<{ accounts: AccountRow[] }>(res);
   return data.accounts;
 }
 
 export async function startOAuth(platform: string): Promise<OAuthStartResponse> {
   const res = await fetch(`/api/oauth/${encodeURIComponent(platform)}/start`);
-  return readJson<OAuthStartResponse>(res);
+  return readApiJson<OAuthStartResponse>(res);
 }
 
 export async function publishNow(
@@ -76,7 +90,7 @@ export async function publishNow(
     }
     form.set("image", imageFile);
     const res = await fetch("/api/publish", { method: "POST", body: form });
-    return { status: res.status, body: await readJson<PublishResponse>(res) };
+    return { status: res.status, body: await readApiJson<PublishResponse>(res) };
   }
 
   const res = await fetch("/api/publish", {
@@ -84,7 +98,7 @@ export async function publishNow(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await readJson<PublishResponse>(res) };
+  return { status: res.status, body: await readApiJson<PublishResponse>(res) };
 }
 
 export type ScheduleResponse =
@@ -127,7 +141,7 @@ export async function schedulePublish(
     form.set("scheduledAt", body.scheduledAt);
     form.set("image", imageFile);
     const res = await fetch("/api/schedule", { method: "POST", body: form });
-    return { status: res.status, body: await readJson<ScheduleResponse>(res) };
+    return { status: res.status, body: await readApiJson<ScheduleResponse>(res) };
   }
 
   const res = await fetch("/api/schedule", {
@@ -135,5 +149,5 @@ export async function schedulePublish(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  return { status: res.status, body: await readJson<ScheduleResponse>(res) };
+  return { status: res.status, body: await readApiJson<ScheduleResponse>(res) };
 }
