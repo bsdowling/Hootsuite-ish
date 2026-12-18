@@ -55,13 +55,13 @@ LINKEDIN_CLIENT_SECRET=...
 
 5. Restart the API. The in-app **Setup** tab shows whether client id/secret are present (never displays the secret).
 
-**Offline mock (no real LinkedIn secrets):**
+**Offline mock (no real LinkedIn secrets):** put this in the repo-root `.env`, then restart the API. Flags typed in the terminal after `pnpm dev` are not picked up.
 
 ```bash
 HOOTSUITE_ISH_LINKEDIN_MOCK=1
 ```
 
-Then Connect LinkedIn short-circuits to a mock profile and publish writes job history without calling LinkedIn.
+Then Connect LinkedIn short-circuits to a mock profile and publish writes job history without calling LinkedIn. The API log should show `LinkedIn mock: on`.
 
 ```bash
 pnpm --filter @hootsuite-ish/core verify:linkedin-mock
@@ -84,10 +84,9 @@ META_APP_SECRET=...
 
 **Personal Instagram is not supported via the API** — only Professional accounts linked to a Facebook Page.
 
-**Offline mock (no real Meta secrets):**
+**Offline mock (no real Meta secrets):** put `HOOTSUITE_ISH_META_MOCK=1` in the repo-root `.env` and restart the API. The same pattern applies to TikTok, X, and YouTube (`HOOTSUITE_ISH_TIKTOK_MOCK`, `HOOTSUITE_ISH_X_MOCK`, `HOOTSUITE_ISH_YOUTUBE_MOCK`).
 
 ```bash
-HOOTSUITE_ISH_META_MOCK=1
 pnpm --filter @hootsuite-ish/core verify:meta-mock
 ```
 
@@ -119,12 +118,12 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 | `LINKEDIN_CLIENT_ID` | — | LinkedIn app client id |
 | `LINKEDIN_CLIENT_SECRET` | — | LinkedIn app client secret |
 | `LINKEDIN_REDIRECT_URI` | `http://127.0.0.1:<port>/oauth/linkedin/callback` | Must match LinkedIn app Auth redirect |
-| `HOOTSUITE_ISH_LINKEDIN_MOCK` | off | `1` / `true` for offline mock OAuth + publish |
+| `HOOTSUITE_ISH_LINKEDIN_MOCK` | off | `1` / `true` in `.env` for offline mock OAuth + publish |
 | `META_APP_ID` | — | Meta app id |
 | `META_APP_SECRET` | — | Meta app secret |
 | `META_REDIRECT_URI` | `http://127.0.0.1:<port>/oauth/facebook/callback` | Must match Meta Valid OAuth Redirect URI |
 | `META_GRAPH_VERSION` | `v21.0` | Graph API version |
-| `HOOTSUITE_ISH_META_MOCK` | off | `1` / `true` for offline Meta mock OAuth + publish |
+| `HOOTSUITE_ISH_META_MOCK` | off | `1` / `true` in `.env` for offline Meta mock OAuth + publish |
 | `HOOTSUITE_ISH_API_PORT` | `8787` | API listen port |
 | `HOOTSUITE_ISH_WEB_ORIGIN` | `http://127.0.0.1:5173` | Where OAuth success returns |
 | `HOOTSUITE_ISH_DATA_DIR` | `<repo>/data` | DB + secrets + media |

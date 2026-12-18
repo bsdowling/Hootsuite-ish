@@ -2,19 +2,36 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { monorepoRoot } from "./paths.js";
 
+let localEnvLoaded = false;
+let loadedEnvPath: string | null = null;
+
 /**
  * Load key=value pairs from a local `.env` (gitignored) into `process.env`
  * without overwriting values already set in the shell.
+ *
+ * Mock flags such as `HOOTSUITE_ISH_LINKEDIN_MOCK=1` must live in this file
+ * (or be exported before `pnpm dev`). Typing them in the terminal after start
+ * does not change the running API.
  */
-export function loadLocalEnvFile(filePath = join(monorepoRoot(), ".env")): void {
-  if (!existsSync(filePath)) {
-    return;
+export function loadLocalEnvFile(filePath = join(monorepoRoot(), ".env")): string | null {
+  if (localEnvLoaded && filePath === join(monorepoRoot(), ".env")) {
+    return loadedEnvPath;
   }
-  const text = readFileSync(filePath, "utf8");
+  if (!existsSync(filePath)) {
+    if (filePath === join(monorepoRoot(), ".env")) {
+      localEnvLoaded = true;
+      loadedEnvPath = null;
+    }
+    return null;
+  }
+  const text = readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
+    let line = rawLine.trim();
     if (!line || line.startsWith("#")) {
       continue;
+    }
+    if (line.startsWith("export ")) {
+      line = line.slice("export ".length).trim();
     }
     const eq = line.indexOf("=");
     if (eq <= 0) {
@@ -28,9 +45,26 @@ export function loadLocalEnvFile(filePath = join(monorepoRoot(), ".env")): void 
     ) {
       value = value.slice(1, -1);
     }
-    if (process.env[key] === undefined) {
+    const existing = process.env[key];
+    if (existing === undefined || existing === "") {
       process.env[key] = value;
     }
+  }
+  if (filePath === join(monorepoRoot(), ".env")) {
+    localEnvLoaded = true;
+    loadedEnvPath = filePath;
+  }
+  return filePath;
+}
+
+export function loadedLocalEnvPath(): string | null {
+  ensureLocalEnvLoaded();
+  return loadedEnvPath;
+}
+
+function ensureLocalEnvLoaded(): void {
+  if (!localEnvLoaded) {
+    loadLocalEnvFile();
   }
 }
 
@@ -44,6 +78,7 @@ export type LinkedInAppConfig = {
 };
 
 export function apiListenPort(): number {
+  ensureLocalEnvLoaded();
   return Number(process.env.HOOTSUITE_ISH_API_PORT ?? process.env.PORT ?? 8787);
 }
 
@@ -63,6 +98,7 @@ export function webAppOrigin(): string {
 }
 
 function envFlag(name: string): boolean {
+  ensureLocalEnvLoaded();
   const value = process.env[name];
   return value === "1" || value === "true";
 }
@@ -76,6 +112,7 @@ export function linkedInRedirectUri(): string {
 }
 
 export function getLinkedInConfig(): LinkedInAppConfig {
+  ensureLocalEnvLoaded();
   return {
     clientId: process.env.LINKEDIN_CLIENT_ID?.trim() ?? "",
     clientSecret: process.env.LINKEDIN_CLIENT_SECRET?.trim() ?? "",
@@ -110,6 +147,7 @@ export function tikTokRedirectUri(): string {
 }
 
 export function getTikTokConfig(): TikTokAppConfig {
+  ensureLocalEnvLoaded();
   return {
     clientKey: process.env.TIKTOK_CLIENT_KEY?.trim() ?? "",
     clientSecret: process.env.TIKTOK_CLIENT_SECRET?.trim() ?? "",
@@ -149,6 +187,7 @@ export function xRedirectUri(): string {
 }
 
 export function getXConfig(): XAppConfig {
+  ensureLocalEnvLoaded();
   return {
     clientId: process.env.X_CLIENT_ID?.trim() ?? "",
     clientSecret: process.env.X_CLIENT_SECRET?.trim() ?? "",
@@ -173,6 +212,7 @@ export function youTubeRedirectUri(): string {
 }
 
 export function getYouTubeConfig(): YouTubeAppConfig {
+  ensureLocalEnvLoaded();
   return {
     clientId:
       process.env.YOUTUBE_CLIENT_ID?.trim() ??
@@ -212,6 +252,7 @@ export function metaRedirectUri(): string {
 }
 
 export function getMetaConfig(): MetaAppConfig {
+  ensureLocalEnvLoaded();
   return {
     appId: process.env.META_APP_ID?.trim() ?? "",
     appSecret: process.env.META_APP_SECRET?.trim() ?? "",

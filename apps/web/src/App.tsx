@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { readApiJson } from "./api";
 import { ComposePage } from "./ComposePage";
 import { HomePage } from "./HomePage";
 
@@ -116,10 +117,10 @@ function readOAuthFlash(): {
       void (async () => {
         try {
           const pending = await fetch(`/api/oauth/youtube/pending/${session}`);
-          const body = (await pending.json()) as {
+          const body = await readApiJson<{
             destinations?: Array<{ id: string; displayName: string }>;
             hint?: string | null;
-          };
+          }>(pending);
           const first = body.destinations?.[0];
           if (!first) {
             return;
@@ -177,25 +178,31 @@ export function App() {
         fetch("/api/jobs"),
         fetch("/api/setup"),
       ]);
-      const accountsJson = (await accountsRes.json()) as { accounts: Account[] };
-      const jobsJson = (await jobsRes.json()) as { jobs: JobRow[] };
-      const setupJson = (await setupRes.json()) as SetupResponse;
+      const accountsJson = await readApiJson<{ accounts: Account[] }>(accountsRes);
+      const jobsJson = await readApiJson<{ jobs: JobRow[] }>(jobsRes);
+      const setupJson = await readApiJson<SetupResponse>(setupRes);
       setAccounts(accountsJson.accounts);
       setJobs(jobsJson.jobs);
       setSetup(setupJson);
-    } catch {
-      // Jobs/Setup tabs show empty/error states; compose/status have their own loaders.
+    } catch (err) {
+      setFlash({
+        kind: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not load accounts, jobs, or Setup from the local API.",
+      });
     }
   }, []);
 
   const loadMetaSession = useCallback(async (sessionId: string) => {
     const res = await fetch(`/api/meta/sessions/${sessionId}`);
-    const body = (await res.json()) as {
+    const body = await readApiJson<{
       metaUserName?: string;
       destinations?: MetaDestinationOption[];
       notes?: string[];
       message?: string;
-    };
+    }>(res);
     if (!res.ok) {
       throw new Error(body.message ?? `Meta session failed (${res.status})`);
     }
@@ -233,12 +240,12 @@ export function App() {
     setFlash(null);
     try {
       const res = await fetch("/api/oauth/linkedin/start");
-      const body = (await res.json()) as {
+      const body = await readApiJson<{
         ok?: boolean;
         authorizeUrl?: string;
         authorizationUrl?: string;
         message?: string;
-      };
+      }>(res);
       const url = body.authorizeUrl ?? body.authorizationUrl;
       if (!res.ok || !url) {
         throw new Error(body.message ?? `OAuth start failed (${res.status})`);
@@ -258,12 +265,12 @@ export function App() {
     setFlash(null);
     try {
       const res = await fetch("/api/oauth/facebook/start");
-      const body = (await res.json()) as {
+      const body = await readApiJson<{
         ok?: boolean;
         authorizeUrl?: string;
         authorizationUrl?: string;
         message?: string;
-      };
+      }>(res);
       const url = body.authorizeUrl ?? body.authorizationUrl;
       if (!res.ok || !url) {
         throw new Error(body.message ?? `OAuth start failed (${res.status})`);
@@ -290,11 +297,11 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ destinationIds: selectedDestinationIds }),
       });
-      const body = (await res.json()) as {
+      const body = await readApiJson<{
         ok?: boolean;
         message?: string;
         accounts?: Array<{ displayName: string }>;
-      };
+      }>(res);
       if (!res.ok || !body.ok) {
         throw new Error(body.message ?? `Enable failed (${res.status})`);
       }
