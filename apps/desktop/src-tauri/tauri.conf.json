@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "identifier": "com.brittdowling.hootsuiteish",
   "build": {
-    "beforeDevCommand": "pnpm --dir ../.. --filter @hootsuite-ish/web dev",
-    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "node -e \"process.exit(0)\"",
+    "devUrl": "http://127.0.0.1:8787",
     "beforeBuildCommand": "pnpm --dir ../.. --filter @hootsuite-ish/web build",
     "frontendDist": "../../web/dist"
   },
@@ -16,7 +16,8 @@
         "width": 1100,
         "height": 760,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "visible": false
       }
     ],
     "security": {
