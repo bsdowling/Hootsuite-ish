@@ -198,6 +198,26 @@ export function ComposePage() {
     }
   }
 
+  async function onConnectFacebook() {
+    setAction({ status: "working", label: "Starting Facebook Login…" });
+    try {
+      const result = await startOAuth("facebook");
+      if (result.ok) {
+        window.location.href = result.authorizeUrl;
+        return;
+      }
+      setAction({
+        status: "error",
+        message: result.message,
+      });
+    } catch (err) {
+      setAction({
+        status: "error",
+        message: err instanceof Error ? err.message : "Connect failed",
+      });
+    }
+  }
+
   async function onConnectPlatform(platform: "x" | "youtube", label: string) {
     setAction({ status: "working", label: `Starting ${label} OAuth…` });
     try {
@@ -322,11 +342,19 @@ export function ComposePage() {
   }
 
   const linkedInAccounts = accounts.filter((row) => row.platform === "linkedin");
+  const facebookAccounts = accounts.filter((row) => row.platform === "facebook");
+  const instagramAccounts = accounts.filter((row) => row.platform === "instagram");
   const tikTokAccounts = accounts.filter((row) => row.platform === "tiktok");
   const xAccounts = accounts.filter((row) => row.platform === "x");
   const youTubeAccounts = accounts.filter((row) => row.platform === "youtube");
   const otherAccounts = accounts.filter(
-    (row) => !["linkedin", "tiktok", "x", "youtube"].includes(row.platform),
+    (row) =>
+      !["linkedin", "facebook", "instagram", "tiktok", "x", "youtube"].includes(
+        row.platform,
+      ),
+  );
+  const stubPlatforms = platforms.filter(
+    (platform) => !platform.enabled && platform.id !== "tiktok",
   );
 
   return (
@@ -334,8 +362,9 @@ export function ComposePage() {
       <section className="panel">
         <h2>Compose</h2>
         <p className="panel-lede">
-          One caption and optional image, then pick destinations. LinkedIn is the Milestone 1 live
-          path; other day-one platforms are listed with constraint hints but stay disabled.
+          One caption and optional image, then pick destinations. Enable Facebook Page, Instagram,
+          and personal Facebook destinations on Setup with Add Facebook account. Instagram requires
+          an image.
         </p>
 
         {loading && <p>Loading accounts and platform limits…</p>}
@@ -421,6 +450,83 @@ export function ComposePage() {
                     <span>
                       <strong>{account.displayName}</strong>
                       <span className="muted"> · {account.accountId}</span>
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="destination-block">
+          <h3>Facebook</h3>
+          {facebookAccounts.length === 0 ? (
+            <div className="empty-dest">
+              <p>No Facebook Page or personal destinations enabled yet.</p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void onConnectFacebook()}
+                disabled={action.status === "working"}
+              >
+                Add Facebook account
+              </button>
+              <p className="field-hint">
+                Connect with Facebook Login, then enable Page and personal destinations on Setup. Use{" "}
+                <code>HOOTSUITE_ISH_META_MOCK=1</code> offline.
+              </p>
+            </div>
+          ) : (
+            <ul className="account-list">
+              {facebookAccounts.map((account) => (
+                <li key={account.id}>
+                  <label className="account-option">
+                    <input
+                      type="checkbox"
+                      checked={selectedAccountIds.has(account.id)}
+                      onChange={() => toggleAccount(account.id)}
+                    />
+                    <span>
+                      <strong>{account.displayName}</strong>
+                      <span className="muted"> · {account.accountId}</span>
+                      {account.destinationKind ? (
+                        <span className="muted"> · {account.destinationKind}</span>
+                      ) : null}
+                    </span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="destination-block">
+          <h3>Instagram</h3>
+          {instagramAccounts.length === 0 ? (
+            <div className="empty-dest">
+              <p>No Instagram Professional destinations enabled yet.</p>
+              <p className="field-hint">
+                Instagram uses Facebook Login. Add a Facebook account, then enable linked
+                Professional IG destinations on Setup. Personal Instagram cannot be published via the
+                API.
+              </p>
+            </div>
+          ) : (
+            <ul className="account-list">
+              {instagramAccounts.map((account) => (
+                <li key={account.id}>
+                  <label className="account-option">
+                    <input
+                      type="checkbox"
+                      checked={selectedAccountIds.has(account.id)}
+                      onChange={() => toggleAccount(account.id)}
+                    />
+                    <span>
+                      <strong>{account.displayName}</strong>
+                      <span className="muted"> · {account.accountId}</span>
+                      {account.destinationKind ? (
+                        <span className="muted"> · {account.destinationKind}</span>
+                      ) : null}
                     </span>
                   </label>
                 </li>
@@ -543,39 +649,41 @@ export function ComposePage() {
           )}
         </div>
 
-        <div className="destination-block">
-          <h3>Other day-one platforms</h3>
-          <ul className="stub-list">
-            {platforms
-              .filter((platform) => !platform.enabled && platform.id !== "tiktok")
-              .map((platform) => (
-                <li key={platform.id} className="stub-row">
-                  <div>
-                    <strong>{platform.label}</strong>
-                    <p>{platform.stubMessage}</p>
-                  </div>
-                  <span className="badge">Soon</span>
-                </li>
-              ))}
-          </ul>
-          {otherAccounts.length > 0 && (
-            <ul className="account-list spaced">
-              {otherAccounts.map((account) => (
-                <li key={account.id}>
-                  <label className="account-option disabled">
-                    <input type="checkbox" disabled checked={false} />
-                    <span>
-                      <strong>
-                        {platformLabel(account.platform)} · {account.displayName}
-                      </strong>
-                      <span className="muted"> — adapter not enabled yet</span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        {(stubPlatforms.length > 0 || otherAccounts.length > 0) && (
+          <div className="destination-block">
+            <h3>Other day-one platforms</h3>
+            {stubPlatforms.length > 0 && (
+              <ul className="stub-list">
+                {stubPlatforms.map((platform) => (
+                  <li key={platform.id} className="stub-row">
+                    <div>
+                      <strong>{platform.label}</strong>
+                      <p>{platform.stubMessage}</p>
+                    </div>
+                    <span className="badge">Soon</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {otherAccounts.length > 0 && (
+              <ul className="account-list spaced">
+                {otherAccounts.map((account) => (
+                  <li key={account.id}>
+                    <label className="account-option disabled">
+                      <input type="checkbox" disabled checked={false} />
+                      <span>
+                        <strong>
+                          {platformLabel(account.platform)} · {account.displayName}
+                        </strong>
+                        <span className="muted"> — adapter not enabled yet</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         <div className="actions schedule-actions">
           <button
