@@ -310,7 +310,14 @@ export function createApp(deps: {
   app.use(
     "*",
     cors({
-      origin: ["http://localhost:5173", "http://127.0.0.1:5173", "tauri://localhost"],
+      origin: [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8787",
+        "http://127.0.0.1:8787",
+        "tauri://localhost",
+        "https://tauri.localhost",
+      ],
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowHeaders: ["Content-Type"],
     }),

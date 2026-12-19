@@ -9,6 +9,7 @@
     "dev:api": "pnpm --filter @hootsuite-ish/core dev",
     "dev:web": "pnpm --filter @hootsuite-ish/web dev",
     "dev:desktop": "pnpm --filter @hootsuite-ish/desktop dev",
+    "launch": "bash scripts/launch-desktop.sh",
     "build": "pnpm -r --filter=./packages/* --filter=./apps/web build",
     "build:desktop": "pnpm --filter @hootsuite-ish/desktop build",
     "db:generate": "pnpm --filter @hootsuite-ish/core db:generate",

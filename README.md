@@ -2,6 +2,15 @@
 
 Local-only multi-platform social publisher for Britt Dowling. Compose once, then publish or schedule to Instagram, TikTok, LinkedIn, X, Facebook (multi-account), and YouTube — without a cloud deploy.
 
+## Open on a Mac (click the icon)
+
+1. If Node.js is not installed, install **Node.js 22** from [nodejs.org](https://nodejs.org/en/download) with the Mac installer.
+2. Open the **Hootsuite-ish** folder and double-click the **Hootsuite-ish** icon.
+3. If the Mac says the app can’t be opened, right-click the icon, choose **Open**, then **Open** again.
+4. The first launch can take a minute while the app prepares itself. Later launches are a single click.
+
+The app starts the UI and local API by itself. Mock mode keeps working from the existing repo-root `.env`. You can drag the icon to the Dock. Keep this `.app` inside the Hootsuite-ish folder.
+
 **Live paths:** Compose UI with platform constraints; LinkedIn OAuth/publish-now; Meta Facebook Login with Page / Instagram Professional / optional personal destinations; TikTok, X, and YouTube adapters; local schedule queue + in-app worker; encrypted local tokens; Setup + Jobs.
 
 ## Monorepo layout
@@ -9,7 +18,8 @@ Local-only multi-platform social publisher for Britt Dowling. Compose once, then
 | Path | Role |
 | --- | --- |
 | `apps/web` | Vite + React + TypeScript UI (`localhost`) |
-| `apps/desktop` | Tauri 2 shell that loads the same UI |
+| `apps/desktop` | Tauri 2 shell that starts the local API and loads the same UI |
+| `Hootsuite-ish.app` | Mac icon that launches the UI + API with one click |
 | `packages/core` | Hono API, Drizzle/SQLite, secrets backend, platform adapters |
 | `data/` | Local SQLite DB + encrypted secrets + media (gitignored contents) |
 
@@ -93,7 +103,15 @@ pnpm --filter @hootsuite-ish/core verify:meta-mock
 
 ## Desktop (Tauri)
 
-Keep the API running (`pnpm dev:api`), then:
+On a Mac, prefer the **Hootsuite-ish** icon in the project folder (see above). That launcher starts the API and UI together and reads the repo-root `.env`.
+
+Developers can also run:
+
+```bash
+pnpm launch
+```
+
+or the Tauri shell (it starts the local API itself):
 
 ```bash
 pnpm dev:desktop
@@ -138,7 +156,8 @@ OAuth tokens must **never** sit in plain SQLite. Account rows store only a `toke
 | `pnpm dev` | API + web in parallel |
 | `pnpm dev:api` | Hono API only |
 | `pnpm dev:web` | Vite UI only |
-| `pnpm dev:desktop` | Tauri dev shell |
+| `pnpm launch` | Start API + UI the same way the Mac icon does |
+| `pnpm dev:desktop` | Tauri dev shell (starts the local API itself) |
 | `pnpm build` | Build packages + web |
 | `pnpm typecheck` | TypeScript across workspaces |
 | `pnpm --filter @hootsuite-ish/core verify:linkedin-mock` | Offline LinkedIn OAuth + publish smoke test |
