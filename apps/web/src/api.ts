@@ -14,6 +14,7 @@ export type AccountRow = {
   tokenRef?: string;
   scopes: string | null;
   status: string;
+  destinationKind?: string | null;
   createdAt?: string | Date;
   updatedAt?: string | Date;
 };
